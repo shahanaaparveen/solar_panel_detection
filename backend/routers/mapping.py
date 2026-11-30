@@ -15,7 +15,7 @@ from database import (
 from vision.association.cross_image_dedup import deduplicate_findings_across_images
 from vision.association.panel_aggregation import aggregate_panel_findings
 from vision.mapping.mapping_service import map_image_panels, map_project_panels
-from vision.registration.image_alignment import align_images
+from vision.registration.image_alignment import align_images, align_thermal_translation
 from vision.risk.mapping_quality import compute_mapping_quality
 from .registration import auto_register_project_pairs
 from .schemas import MappingAnalyzeRequest, get_upload_dir, parse_project_oid, serialize_doc, utc_now
@@ -47,6 +47,29 @@ def _run_rgb_overlap_registrations(project_id: str, rgb_images: list[dict], uplo
     return same_modal
 
 
+def _run_thermal_overlap_registrations(project_id: str, thermal_images: list[dict], upload_dir):
+    """Attempt high-pass phase-correlation alignment between consecutive thermal frames."""
+    same_modal = []
+    for i in range(len(thermal_images) - 1):
+        ref = thermal_images[i]
+        mov = thermal_images[i + 1]
+        res = align_thermal_translation(
+            upload_dir / ref["path"],
+            upload_dir / mov["path"],
+            reference_image_id=ref["imageId"],
+            moving_image_id=mov["imageId"],
+        )
+        same_modal.append({
+            "projectId": project_id,
+            "referenceImageId": ref["imageId"],
+            "movingImageId": mov["imageId"],
+            "referenceModality": "thermal",
+            "movingModality": "thermal",
+            **res,
+        })
+    return same_modal
+
+
 def compute_project_mapping_snapshot(
     project_id: str,
     *,
@@ -70,11 +93,17 @@ def compute_project_mapping_snapshot(
     images = list(images_col.find({"projectId": project_id}).sort("createdAt", 1))
     images_by_id = {img["imageId"]: img for img in images}
     rgb_images = [img for img in images if img.get("imageType") == "rgb"]
+    thermal_images = [img for img in images if img.get("imageType") == "thermal"]
 
     panel_docs = list(panels_col.find({"projectId": project_id}).sort("analyzedAt", -1))
     rgb_registrations = (
         _run_rgb_overlap_registrations(project_id, rgb_images, upload_dir)
         if enable_cross_image_registration and len(rgb_images) >= 2
+        else []
+    )
+    thermal_registrations = (
+        _run_thermal_overlap_registrations(project_id, thermal_images, upload_dir)
+        if enable_cross_image_registration and len(thermal_images) >= 2
         else []
     )
 
@@ -152,7 +181,7 @@ def compute_project_mapping_snapshot(
             finding["sitePanelId"] = site_id_by_local[key]
 
     registrations = [serialize_doc(r) for r in registrations_col.find({"projectId": project_id}).sort("createdAt", -1)]
-    all_registrations = registrations + rgb_registrations
+    all_registrations = registrations + rgb_registrations + thermal_registrations
 
     dedup = deduplicate_findings_across_images(
         raw_findings,

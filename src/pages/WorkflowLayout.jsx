@@ -17,14 +17,18 @@ const steps = [
 ];
 
 export default function WorkflowLayout({ project, step, onStepChange, onUpdateProject, onBackToProjects }) {
+  const effectiveProject = project?.jobId || !project?.latestJobId
+    ? project
+    : { ...project, jobId: project.latestJobId };
+
   const renderStep = () => {
     switch (step) {
-      case 1: return <WorkflowUpload project={project} onNext={(t, r, records) => { onUpdateProject({ ...project, thermalFiles: t, rgbFiles: r, ...records }); onStepChange(2); }} />;
-      case 2: return <WorkflowAnalysis project={project} onNext={() => onStepChange(3)} />;
-      case 3: return <WorkflowMapping project={project} onUpdateProject={onUpdateProject} onNext={() => onStepChange(4)} />;
-      case 4: return <WorkflowSummary project={project} onNext={() => onStepChange(5)} />;
-      case 5: return <WorkflowReportPreview project={project} onUpdateProject={onUpdateProject} onNext={() => onStepChange(6)} />;
-      case 6: return <WorkflowReports project={project} onBackToProjects={onBackToProjects} />;
+      case 1: return <WorkflowUpload project={effectiveProject} onNext={(t, r, records) => { onUpdateProject({ ...effectiveProject, thermalFiles: t, rgbFiles: r, ...records }); onStepChange(2); }} />;
+      case 2: return <WorkflowAnalysis project={effectiveProject} onNext={() => onStepChange(3)} />;
+      case 3: return <WorkflowMapping project={effectiveProject} onUpdateProject={onUpdateProject} onNext={() => onStepChange(4)} />;
+      case 4: return <WorkflowSummary project={effectiveProject} onNext={() => onStepChange(5)} />;
+      case 5: return <WorkflowReportPreview project={effectiveProject} onUpdateProject={onUpdateProject} onNext={() => onStepChange(6)} />;
+      case 6: return <WorkflowReports project={effectiveProject} onBackToProjects={onBackToProjects} />;
       default: return null;
     }
   };

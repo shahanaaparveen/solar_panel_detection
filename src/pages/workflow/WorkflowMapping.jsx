@@ -209,7 +209,7 @@ export default function WorkflowMapping({ project, onNext }) {
     try {
       const res = await analyzeProjectMapping(project._id, {
         job_id: project.jobId || null,
-        enable_cross_image_registration: rgbImages.length >= 2,
+        enable_cross_image_registration: rgbImages.length >= 2 || thermalImages.length >= 2,
       });
       setMappingData(res);
       if (res?.panelResults?.length) setRgbResults(res.panelResults);

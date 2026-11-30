@@ -101,7 +101,7 @@ export default function WorkflowReports({ project, onBackToProjects }) {
               <tr key={i}>
                 <td style={s.td}>{i + 1}</td>
                 <td style={s.td}><span style={s.panelBadge}>{r.panelId || r.matchStatus || 'Unassigned'}</span></td>
-                <td style={s.td}>{r.defectType} ({r.modality})</td>
+                <td style={s.td}>{r.defectType} ({r.modality}){r.deltaC != null ? ` · +${Number(r.deltaC).toFixed(1)}°C${r.severityBand ? ` (${r.severityBand})` : ''}` : ''}</td>
                 <td style={s.td}><span style={{ ...s.sev, ...(r.inspectionPriority === 'High' ? s.sevH : s.sevL) }}>{r.inspectionPriority || 'Unassigned'} · unvalidated severity</span></td>
                 <td style={{ ...s.td, color: '#10b981', fontWeight: 600 }}>{Math.round((r.modelConfidence || 0) * 100)}%</td>
                 <td style={{ ...s.td, color: '#64748b', fontSize: 12 }}>{r.recommendation}{r.reviewRequired ? ' · Review required' : ''}</td>

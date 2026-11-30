@@ -27,7 +27,13 @@ def _legacy_detection(detection, image_id, image_type, model_run_id, inference_m
             "model_run_id": model_run_id, "inference_ms": inference_ms,
             "label": detection["class_name"], "x": x1, "y": y1,
             "w": x2-x1, "h": y2-y1, "cx": (x1+x2)/2, "cy": (y1+y2)/2,
-            "severity": None, "inspection_priority": decision["inspection_priority"],
+            "severity": None,
+            "severity_status": detection.get("severity_status", "UNVALIDATED"),
+            "delta_C": detection.get("delta_C"),
+            "area": detection.get("area"),
+            "model_conf": detection.get("model_conf"),
+            "severity_band": detection.get("severity_band"),
+            "inspection_priority": decision["inspection_priority"],
             "review_required": decision["review_required"]}
 
 
@@ -132,6 +138,10 @@ def process_analysis(job_id, image_ids, *, jobs, images, detections, panels, fin
                         "findingStatus": "SUSPECTED", "severity": None,
                         "severityStatus": risk["severity_status"],
                         "inspectionPriority": risk["inspection_priority"],
+                        "deltaC": detection.get("delta_C"),
+                        "areaRawPx": detection.get("area"),
+                        "modelConf": detection.get("model_conf"),
+                        "severityBand": detection.get("severity_band"),
                         "priorityRule": risk["priority_rule"],
                         "priorityExplanation": risk["priority_explanation"],
                         "reviewRequired": risk["review_required"] or match["match_status"] != "MATCHED",
@@ -151,6 +161,7 @@ def process_analysis(job_id, image_ids, *, jobs, images, detections, panels, fin
                     "imageWidth": metadata["width"], "imageHeight": metadata["height"],
                     "detections": image_detections, "defectCount": len(image_detections),
                     "status": inference.get("status"), "imageStatus": image_status,
+                    "radiometricStatus": inference.get("radiometric_status"),
                     "message": inference.get("message"), "modelId": inference.get("model_id"),
                     "modelVersion": inference.get("model_version"), "modelRunId": defect_run_id,
                     "modelSha256": inference.get("model_sha256"), "inferenceMs": inference.get("inference_ms"),

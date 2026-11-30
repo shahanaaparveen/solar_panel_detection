@@ -119,7 +119,7 @@ export default function WorkflowReportPreview({ project, onUpdateProject, onNext
             {findings.map((r, i) => (
               <tr key={i} style={{ background: i % 2 === 0 ? '#fff' : '#f8fafc' }}>
                 <td style={s.td}><strong>{r.panelId || 'Unassigned'}</strong></td>
-                <td style={s.td}>{r.defectType} · {r.modality}</td>
+                <td style={s.td}>{r.defectType} · {r.modality}{r.deltaC != null ? ` (+${Number(r.deltaC).toFixed(1)}°C${r.severityBand ? ` · ${r.severityBand}` : ''})` : ''}</td>
                 <td style={s.td}><span style={{ color: r.inspectionPriority === 'High' ? '#dc2626' : '#475569', fontWeight: 700 }}>{r.inspectionPriority || 'Unassigned'} · severity unvalidated</span></td>
                 <td style={{ ...s.td, color: '#059669', fontWeight: 600 }}>{Math.round((r.modelConfidence || 0) * 100)}%</td>
                 <td style={{ ...s.td, color: '#475569' }}>{r.recommendation}{r.reviewRequired ? ' · Review required' : ''}</td>

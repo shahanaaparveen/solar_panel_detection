@@ -1,8 +1,10 @@
 """API behavior tests using the configured development MongoDB fallback."""
+from dataclasses import replace
 import io
 import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["AUTH_ENABLED"] = "false"
@@ -11,6 +13,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 import numpy as np
 import cv2
+import pytest
 from bson import ObjectId
 from main import app
 from main import _transform_box
@@ -19,6 +22,29 @@ from database import (storage_mode, images_col, detections_col, findings_col, jo
 import main
 from vision.mapping.panel_geometry import panel_record
 from vision.inference import job_processor
+from vision.models.model_registry import registry
+
+
+@pytest.fixture
+def empty_model_registry(tmp_path):
+    """Temporarily point all model roles at absent files to verify missing-model behavior."""
+    old_configs = registry.configs
+    old_models = dict(registry._models)
+    old_errors = dict(registry._errors)
+    registry.configs = {
+        role: replace(cfg, path=tmp_path / f"missing_{role}.pt")
+        for role, cfg in old_configs.items()
+    }
+    registry._models.clear()
+    registry._errors.clear()
+    try:
+        yield registry
+    finally:
+        registry.configs = old_configs
+        registry._models.clear()
+        registry._models.update(old_models)
+        registry._errors.clear()
+        registry._errors.update(old_errors)
 
 
 def _png(color=(120, 140, 160)):
@@ -66,7 +92,7 @@ def test_homography_restores_transformed_bounding_box():
     assert transformed == {"x1": 15.0, "y1": 17.0, "x2": 35.0, "y2": 37.0}
 
 
-def test_upload_and_analysis_job_never_fabricate_missing_model_predictions():
+def test_upload_and_analysis_job_never_fabricate_missing_model_predictions(empty_model_registry):
     with TestClient(app) as client:
         created = client.post("/api/projects", json={"projectName": "Test inspection"})
         assert created.status_code == 200
@@ -103,23 +129,24 @@ def test_upload_and_analysis_job_never_fabricate_missing_model_predictions():
         assert findings_col.count_documents({"jobId": job_id}) == before_retry
 
 
-def test_one_image_error_does_not_stop_other_images():
+def test_one_image_error_does_not_stop_other_images(empty_model_registry):
+    missing_id = f"missing-image-{uuid4().hex}"
     with TestClient(app) as client:
         project_id = client.post("/api/projects", json={"projectName": "Partial job"}).json()["_id"]
         uploaded = client.post(f"/api/projects/{project_id}/upload", data={"image_type": "thermal"}, files={"files": ("ok.png", _png(), "image/png")})
         valid_id = uploaded.json()["images"][0]["imageId"]
-        images_col.insert_one({"imageId": "missing-image", "projectId": project_id, "imageType": "thermal",
+        images_col.insert_one({"imageId": missing_id, "projectId": project_id, "imageType": "thermal",
             "path": "thermal/missing/missing.png", "imageName": "missing.png", "createdAt": "9999"})
         job_id = client.post(f"/api/projects/{project_id}/analyze").json()["jobId"]
         job = client.get(f"/api/projects/{project_id}/analysis/{job_id}").json()
         assert job["status"] == "PARTIALLY_COMPLETED"
         assert job["failedImages"] == 1
         assert job["partialImages"] == 1
-        assert {image["imageId"] for image in job["images"]} == {valid_id, "missing-image"}
+        assert {image["imageId"] for image in job["images"]} == {valid_id, missing_id}
         assert detections_col.count_documents({"jobId": job_id}) == 2
 
 
-def test_incomplete_job_saves_an_explicit_draft_report_snapshot():
+def test_incomplete_job_saves_an_explicit_draft_report_snapshot(empty_model_registry):
     with TestClient(app) as client:
         project_id = client.post("/api/projects", json={"projectName": "Draft report"}).json()["_id"]
         client.post(f"/api/projects/{project_id}/upload", data={"image_type": "thermal"}, files={"files": ("thermal.png", _png(), "image/png")})

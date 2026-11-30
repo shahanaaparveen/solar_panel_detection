@@ -153,3 +153,98 @@ def align_images(
     result.setdefault("source_image_id", moving_image_id)
     result.setdefault("target_image_id", reference_image_id)
     return result
+
+
+def align_thermal_translation(
+    reference_path,
+    moving_path,
+    *,
+    reference_image_id=None,
+    moving_image_id=None,
+    min_response=0.25,
+    min_ncc=0.45,
+    min_overlap=0.15,
+):
+    """Evidence-gated consecutive thermal translation alignment via high-pass phase correlation.
+
+    Maps coordinates from `moving_path` into `reference_path` pixel space cleanly when response,
+    normalized cross-correlation, and overlap thresholds all pass.
+    """
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return {
+            "status": "UNREGISTERED",
+            "reason": "OpenCV is unavailable",
+            "source_image_id": moving_image_id,
+            "target_image_id": reference_image_id,
+        }
+
+    try:
+        with Image.open(reference_path) as src:
+            ref_gray = np.asarray(ImageOps.exif_transpose(src).convert("L"), dtype=np.float32)
+        with Image.open(moving_path) as src:
+            mov_gray = np.asarray(ImageOps.exif_transpose(src).convert("L"), dtype=np.float32)
+    except (OSError, ValueError):
+        return {
+            "status": "UNREGISTERED",
+            "reason": "Thermal image could not be decoded",
+            "source_image_id": moving_image_id,
+            "target_image_id": reference_image_id,
+        }
+
+    if ref_gray.shape != mov_gray.shape or ref_gray.size == 0:
+        return {
+            "status": "UNREGISTERED",
+            "reason": "Thermal frame shape mismatch",
+            "source_image_id": moving_image_id,
+            "target_image_id": reference_image_id,
+        }
+
+    orig_h, orig_w = ref_gray.shape[:2]
+    work_w, work_h = (640, int(round(640 * orig_h / orig_w))) if orig_w > 640 else (orig_w, orig_h)
+    scale_x = orig_w / float(work_w)
+    scale_y = orig_h / float(work_h)
+
+    ref_s = cv2.resize(ref_gray, (work_w, work_h), interpolation=cv2.INTER_AREA) if work_w != orig_w else ref_gray
+    mov_s = cv2.resize(mov_gray, (work_w, work_h), interpolation=cv2.INTER_AREA) if work_w != orig_w else mov_gray
+
+    hp_ref = ref_s - cv2.GaussianBlur(ref_s, (31, 31), 0)
+    hp_mov = mov_s - cv2.GaussianBlur(mov_s, (31, 31), 0)
+    hp_ref = hp_ref / (float(hp_ref.std()) + 1e-6)
+    hp_mov = hp_mov / (float(hp_mov.std()) + 1e-6)
+
+    hann = cv2.createHanningWindow((work_w, work_h), cv2.CV_32F)
+    (dx, dy), response = cv2.phaseCorrelate(hp_mov, hp_ref, hann)
+    mat_s = np.float32([[1.0, 0.0, dx], [0.0, 1.0, dy]])
+    warped = cv2.warpAffine(hp_mov, mat_s, (work_w, work_h))
+    valid_mask = cv2.warpAffine(np.ones((work_h, work_w), np.uint8), mat_s, (work_w, work_h), flags=cv2.INTER_NEAREST) > 0
+    overlap = float(valid_mask.mean())
+    ncc = -1.0
+    if int(valid_mask.sum()) > 500:
+        va, vb = warped[valid_mask], hp_ref[valid_mask]
+        ncc = float(np.mean((va - va.mean()) * (vb - vb.mean())) / (va.std() * vb.std() + 1e-6))
+
+    if response < min_response or ncc < min_ncc or overlap < min_overlap:
+        return {
+            "status": "UNREGISTERED",
+            "reason": f"Phase correlation below gate (resp={response:.3f}, ncc={ncc:.3f}, ov={overlap:.2f})",
+            "source_image_id": moving_image_id,
+            "target_image_id": reference_image_id,
+            "quality": round(float(max(0.0, min(1.0, response))), 4),
+        }
+
+    full_dx = float(dx * scale_x)
+    full_dy = float(dy * scale_y)
+    return {
+        "status": "REGISTERED",
+        "source_image_id": moving_image_id,
+        "target_image_id": reference_image_id,
+        "transform": [[1.0, 0.0, full_dx], [0.0, 1.0, full_dy], [0.0, 0.0, 1.0]],
+        "quality": round(float(max(0.0, min(1.0, response))), 4),
+        "ncc": round(ncc, 4),
+        "overlap": round(overlap, 4),
+        "mean_reprojection_error_px": 0.0,
+        "method": "Thermal High-Pass Phase Correlation",
+    }

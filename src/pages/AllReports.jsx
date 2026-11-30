@@ -1,8 +1,53 @@
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, FileText } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
+import { getAllReports } from '../api';
 
 export default function AllReports({ projects, onBack }) {
-  const completed = projects.filter(p => p.status === 'Completed');
+  const [reports, setReports] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAllReports()
+      .then(data => { if (!cancelled) setReports(Array.isArray(data) ? data : []); })
+      .catch(() => { if (!cancelled) setReports([]); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const projectById = Object.fromEntries((projects || []).map(p => [p._id || p.id, p]));
+  const items = reports.length > 0
+    ? reports.map(r => ({
+        key: r._id || r.jobId,
+        title: r.title || projectById[r.projectId]?.projectName || 'Inspection Report',
+        company: projectById[r.projectId]?.companyName || r.metadata?.companyName || '—',
+        location: projectById[r.projectId]?.location || r.metadata?.location || '—',
+        date: r.createdAt ? new Date(r.createdAt).toLocaleString() : (projectById[r.projectId]?.date || '—'),
+        status: r.status || 'DRAFT_INCOMPLETE',
+        findingCount: r.findingCount ?? (r.findings?.length || 0),
+        raw: r,
+      }))
+    : (projects || []).filter(p => p.status === 'Completed').map(p => ({
+        key: p._id || p.id,
+        title: p.projectName,
+        company: p.companyName,
+        location: p.location,
+        date: p.date || '—',
+        status: p.status,
+        findingCount: p.totalDefects ?? 0,
+        raw: p,
+      }));
+
+  const exportJsonReport = (item) => {
+    const blob = new Blob([JSON.stringify(item.raw, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(item.title || 'solar-report').replaceAll(/[^a-z0-9-_]+/gi, '_')}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div style={s.page}>
@@ -13,28 +58,34 @@ export default function AllReports({ projects, onBack }) {
 
       <div style={s.content}>
         <div style={s.heading}>All Reports</div>
-        <div style={s.sub}>Reports generated from all completed inspection projects</div>
+        <div style={s.sub}>Saved inspection reports from analyzed solar projects (severity status remains unvalidated without field sign-off)</div>
 
-        {completed.length === 0 ? (
+        {loading ? (
+          <div style={s.empty}>Loading saved reports...</div>
+        ) : items.length === 0 ? (
           <div style={s.empty}>
             <FileText size={48} color="#334155" />
-            <div style={{ marginTop: 12, color: '#64748b', fontSize: 14 }}>No completed projects yet.</div>
+            <div style={{ marginTop: 12, color: '#64748b', fontSize: 14 }}>No saved reports yet.</div>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {completed.map((p, i) => (
-              <div key={p.id} style={s.reportCard}>
+            {items.map((item, i) => (
+              <div key={item.key || i} style={s.reportCard}>
                 <div style={s.reportLeft}>
                   <div style={s.reportNum}>{i + 1}</div>
                   <div>
-                    <div style={s.reportName}>{p.projectName}</div>
-                    <div style={s.reportMeta}>{p.companyName} · {p.location} · {p.date}</div>
+                    <div style={s.reportName}>{item.title}</div>
+                    <div style={s.reportMeta}>
+                      {item.company} · {item.location} · {item.date} · {item.findingCount} finding{item.findingCount === 1 ? '' : 's'}
+                    </div>
                   </div>
                 </div>
                 <div style={s.reportRight}>
-                  <span style={s.badgeGreen}>Completed</span>
-                  <button style={s.btnPdf}><Download size={12} /> PDF</button>
-                  <button style={s.btnWord}><FileText size={12} /> Word</button>
+                  <span style={item.status === 'COMPLETED' || item.status === 'Completed' ? s.badgeGreen : s.badgeAmber}>
+                    {item.status}
+                  </span>
+                  <button style={s.btnPdf} onClick={() => window.print()}><Download size={12} /> Print / PDF</button>
+                  <button style={s.btnWord} onClick={() => exportJsonReport(item)}><FileText size={12} /> JSON</button>
                 </div>
               </div>
             ))}
@@ -61,6 +112,7 @@ const s = {
   reportMeta: { fontSize: 12, color: '#55657f' },
   reportRight: { display: 'flex', alignItems: 'center', gap: 10 },
   badgeGreen: { display: 'inline-block', padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: '#eefdf5', color: '#0a2545', border: '1px solid #b7d7c7' },
+  badgeAmber: { display: 'inline-block', padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d' },
   btnPdf:  { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 14px', background: '#b91c1c', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, cursor: 'pointer' },
   btnWord: { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 14px', background: '#0a2545', color: '#fff', border: 'none', borderRadius: 6, fontSize: 12, cursor: 'pointer' },
 };

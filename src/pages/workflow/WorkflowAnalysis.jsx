@@ -2,6 +2,16 @@ import { useState, useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, ArrowRight, Loader } from 'lucide-react';
 import { getAnalysisJob, getDetections, retryAnalysis, getProjectImageObjectUrl } from '../../api';
 
+function getDetectionColor(d) {
+  if (d?.color) return d.color;
+  if (d?.severity_band === 'HIGH' || d?.severityBand === 'HIGH') return '#ef4444';
+  if (d?.severity_band === 'MEDIUM' || d?.severityBand === 'MEDIUM') return '#f59e0b';
+  if (d?.severity_band === 'LOW' || d?.severityBand === 'LOW') return '#eab308';
+  if (d?.inspection_priority === 'High') return '#ef4444';
+  if (d?.inspection_priority === 'Medium') return '#f59e0b';
+  return '#22c55e';
+}
+
 // Draw bounding boxes + labels on canvas over the image
 function AnnotatedImage({ src, detections }) {
   const canvasRef = useRef();
@@ -18,28 +28,30 @@ function AnnotatedImage({ src, detections }) {
       ctx.drawImage(img, 0, 0);
 
       detections.forEach(d => {
-        const { x, y, w, h, label, confidence, color } = d;
+        const { x, y, w, h, label, confidence } = d;
+        const stroke = getDetectionColor(d);
 
         // Bounding box
-        ctx.strokeStyle = color || '#ef4444';
+        ctx.strokeStyle = stroke;
         ctx.lineWidth   = Math.max(2, img.naturalWidth / 300);
         ctx.strokeRect(x, y, w, h);
 
         // Semi-transparent fill
-        ctx.fillStyle = (color || '#ef4444') + '22';
+        ctx.fillStyle = stroke + '22';
         ctx.fillRect(x, y, w, h);
 
         // Label background
         const fontSize = Math.max(11, img.naturalWidth / 55);
         ctx.font = `bold ${fontSize}px Segoe UI, sans-serif`;
-        const text  = `${label} ${Math.round(confidence * 100)}%`;
+        const deltaStr = d.delta_C != null ? ` +${Number(d.delta_C).toFixed(1)}°C` : '';
+        const text  = `${label}${deltaStr} (${Math.round((confidence || 0) * 100)}%)`;
         const tw    = ctx.measureText(text).width;
         const pad   = 4;
         const lh    = fontSize + pad * 2;
         const lx    = x;
         const ly    = y - lh < 0 ? y : y - lh;
 
-        ctx.fillStyle = color || '#ef4444';
+        ctx.fillStyle = stroke;
         ctx.beginPath();
         ctx.roundRect(lx, ly, tw + pad * 2, lh, 3);
         ctx.fill();
@@ -145,10 +157,12 @@ export default function WorkflowAnalysis({ project, onNext }) {
   const currentIdx   = tab === 'thermal' ? thermalIdx  : rgbIdx;
   const setIdx       = tab === 'thermal' ? setThermalIdx : setRgbIdx;
   const currentItem  = currentList[currentIdx];
-  const currentDet   = currentData[currentIdx];
+  const currentDet   = (currentItem?.imageId && currentData.find(d => d.imageId === currentItem.imageId)) || currentData[currentIdx];
+  const detForImage = (item, i) => (item?.imageId && currentData.find(d => d.imageId === item.imageId)) || currentData[i];
 
   const totalDefects = [...thermalData, ...rgbData].filter(d => d.status === 'COMPLETED').reduce((s, d) => s + (d.defectCount || 0), 0);
   const modelUnavailable = ['MODEL_UNAVAILABLE', 'MODEL_ERROR'].includes(currentDet?.status);
+  const skippedFrame = ['SKIPPED_NON_THERMAL', 'SKIPPED_THERMAL_IN_RGB'].includes(currentDet?.status);
 
   return (
     <div>
@@ -174,9 +188,9 @@ export default function WorkflowAnalysis({ project, onNext }) {
       {currentList.length > 0 && (
         <div style={s.thumbStrip}>
           {currentList.map((item, i) => {
-            const det = currentData[i];
+            const det = detForImage(item, i);
             return (
-              <div key={i} style={{ ...s.thumb, outline: i === currentIdx ? '2px solid #6366f1' : 'none' }} onClick={() => setIdx(i)}>
+              <div key={item.imageId || i} style={{ ...s.thumb, outline: i === currentIdx ? '2px solid #6366f1' : 'none' }} onClick={() => setIdx(i)}>
                 <img src={item.url} alt="" style={s.thumbImg} />
                 {det?.defectCount > 0 && (
                   <div style={s.thumbBadge}>{det.defectCount}</div>
@@ -199,8 +213,8 @@ export default function WorkflowAnalysis({ project, onNext }) {
               <div style={{ fontWeight: 600, fontSize: 13 }}>{currentItem.name}</div>
               <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
                 {currentIdx + 1} / {currentList.length} &nbsp;·&nbsp;
-                <span style={{ color: modelUnavailable ? '#f59e0b' : currentDet?.defectCount > 0 ? '#ef4444' : '#22c55e' }}>
-                  {modelUnavailable ? 'Model unavailable' : currentDet?.status === 'IMAGE_ERROR' ? 'Image processing failed' : currentDet?.status === 'COMPLETED' ? `${currentDet.defectCount} detections` : 'Awaiting analysis'}
+                <span style={{ color: modelUnavailable ? '#f59e0b' : skippedFrame ? '#94a3b8' : currentDet?.defectCount > 0 ? '#ef4444' : '#22c55e' }}>
+                  {modelUnavailable ? 'Model unavailable' : skippedFrame ? 'Skipped (wrong modality filename)' : currentDet?.status === 'IMAGE_ERROR' ? 'Image processing failed' : currentDet?.status === 'COMPLETED' ? `${currentDet.defectCount} detections` : 'Awaiting analysis'}
                 </span>
               </div>
             </div>
@@ -214,20 +228,40 @@ export default function WorkflowAnalysis({ project, onNext }) {
             detections={currentDet?.detections || []}
           />
           {modelUnavailable && <div role="status" style={{ color: '#fbbf24', padding: '10px 2px', fontSize: 12 }}>{currentDet.message || 'No trained model is configured for this modality.'}</div>}
-          {currentDet?.modelId && <div style={{ color: '#64748b', paddingTop: 8, fontSize: 11 }}>Model: {currentDet.modelId} · Version: {currentDet.modelVersion || 'unknown'} · {currentDet.inferenceMs ? `${currentDet.inferenceMs.toFixed(0)} ms` : 'inference unavailable'}</div>}
+          {currentDet?.modelId && (
+            <div style={{ color: '#64748b', paddingTop: 8, fontSize: 11 }}>
+              Model: {currentDet.modelId} · Version: {currentDet.modelVersion || 'unknown'}
+              {currentDet.radiometricStatus ? ` · Mode: ${currentDet.radiometricStatus}` : ''}
+              {currentDet.inferenceMs ? ` · ${currentDet.inferenceMs.toFixed(0)} ms` : ' · inference unavailable'}
+            </div>
+          )}
           {tab === 'thermal' && currentDet?.thermalMetrics && <div style={{ color: '#64748b', paddingTop: 6, fontSize: 11 }}>{currentDet.thermalMetrics.status === 'RAW_PIXEL_STATISTICS' ? `Raw pixel values · min ${currentDet.thermalMetrics.minimum.toFixed(1)} · max ${currentDet.thermalMetrics.maximum.toFixed(1)} · mean ${currentDet.thermalMetrics.mean.toFixed(1)} (not calibrated temperature)` : 'Radiometric temperature data unavailable'}</div>}
 
           {/* Detections list for current image */}
           {currentDet?.detections?.length > 0 && (
             <div style={s.detList}>
-              {currentDet.detections.map((d, i) => (
-                <div key={i} style={{ ...s.detItem, borderLeft: `3px solid ${d.color}` }}>
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: d.color, flexShrink: 0 }} />
-                  <span style={{ flex: 1, fontWeight: 500 }}>{d.label}</span>
-                  <span style={{ ...s.sevBadge, ...(d.inspection_priority === 'High' ? s.sevH : d.inspection_priority === 'Medium' ? s.sevM : s.sevL) }}>{d.inspection_priority || 'Priority unassigned'}</span>
-                  <span style={{ color: '#10b981', fontWeight: 600, fontSize: 12 }}>{Math.round(d.confidence * 100)}%</span>
-                </div>
-              ))}
+              {currentDet.detections.map((d, i) => {
+                const detColor = getDetectionColor(d);
+                return (
+                  <div key={i} style={{ ...s.detItem, borderLeft: `3px solid ${detColor}` }}>
+                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: detColor, flexShrink: 0 }} />
+                    <span style={{ flex: 1, fontWeight: 500 }}>
+                      {d.label}
+                      {d.detection_source ? <span style={{ color: '#94a3b8', fontSize: 11, marginLeft: 8 }}>({d.detection_source})</span> : null}
+                    </span>
+                    {d.delta_C != null && (
+                      <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 11.5 }}>+{Number(d.delta_C).toFixed(1)} °C</span>
+                    )}
+                    {d.severity_band && (
+                      <span style={{ ...s.sevBadge, ...(d.severity_band === 'HIGH' ? s.sevH : d.severity_band === 'MEDIUM' ? s.sevM : s.sevL) }}>
+                        {d.severity_band} ({d.severity_status || 'UNVALIDATED'})
+                      </span>
+                    )}
+                    <span style={{ ...s.sevBadge, ...(d.inspection_priority === 'High' ? s.sevH : d.inspection_priority === 'Medium' ? s.sevM : s.sevL) }}>{d.inspection_priority || 'Priority unassigned'}</span>
+                    <span style={{ color: '#10b981', fontWeight: 600, fontSize: 12 }}>{Math.round((d.confidence || 0) * 100)}%</span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

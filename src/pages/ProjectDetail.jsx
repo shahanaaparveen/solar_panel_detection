@@ -2,12 +2,12 @@ import { ArrowLeft, Image, Thermometer, GitMerge, BarChart2, FileText, Play, Sun
 import BrandLogo from '../components/BrandLogo';
 
 const navItems = [
-  { key: 'overview',  label: 'Project Overview',        icon: Sun },
-  { key: 'thermal',   label: 'Uploaded Thermal Images', icon: Thermometer },
-  { key: 'rgb',       label: 'Uploaded RGB Images',     icon: Image },
-  { key: 'defects',   label: 'Defects Found',           icon: GitMerge },
-  { key: 'summary',   label: 'Defect Summary',          icon: BarChart2 },
-  { key: 'report',    label: 'Report',                  icon: FileText },
+  { key: 'overview',  label: 'Project Overview',        icon: Sun,         step: null },
+  { key: 'thermal',   label: 'Uploaded Thermal Images', icon: Thermometer, step: 2 },
+  { key: 'rgb',       label: 'Uploaded RGB Images',     icon: Image,       step: 2 },
+  { key: 'defects',   label: 'Defects Found',           icon: GitMerge,    step: 3 },
+  { key: 'summary',   label: 'Defect Summary',          icon: BarChart2,   step: 4 },
+  { key: 'report',    label: 'Report',                  icon: FileText,    step: 5 },
 ];
 
 export default function ProjectDetail({ project, onBack, onContinue }) {
@@ -44,14 +44,18 @@ export default function ProjectDetail({ project, onBack, onContinue }) {
         {/* Left panel */}
         <div style={s.leftPanel}>
           <div style={s.panelTitle}>Project Menu</div>
-          {navItems.map(({ key, label, icon: Icon }) => (
-            <div key={key} style={s.navItem}>
+          {navItems.map(({ key, label, icon: Icon, step }) => (
+            <div
+              key={key}
+              style={{ ...s.navItem, background: step == null ? '#f1f5f9' : 'transparent' }}
+              onClick={() => step != null && onContinue(step)}
+            >
               <Icon size={14} color="#64748b" />
               <span>{label}</span>
             </div>
           ))}
           <div style={{ marginTop: 'auto', paddingTop: 24 }}>
-            <button style={s.btnContinue} onClick={onContinue}>
+            <button style={s.btnContinue} onClick={() => onContinue()}>
               <Play size={14} /> Continue Workflow
             </button>
           </div>

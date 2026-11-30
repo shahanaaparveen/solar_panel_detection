@@ -1,4 +1,4 @@
-﻿# Logs
+# Logs
 logs
 *.log
 npm-debug.log*
@@ -24,6 +24,10 @@ env/
 
 # Large datasets & raw images
 datasets/
+raw/
+work/
+artifacts/
+dji_thermal_sdk*/
 
 # Uploads & temporary data (drone images)
 uploads/

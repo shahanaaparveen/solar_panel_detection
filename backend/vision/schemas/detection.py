@@ -20,6 +20,12 @@ class Detection:
     inference_ms: Optional[float] = None
     model_version: Optional[str] = None
     model_sha256: Optional[str] = None
+    delta_C: Optional[float] = None
+    area: Optional[float] = None
+    model_conf: Optional[float] = None
+    severity_band: Optional[str] = None
+    severity_status: str = "UNVALIDATED"
+    detection_source: Optional[str] = None
 
     def to_dict(self):
         return asdict(self)

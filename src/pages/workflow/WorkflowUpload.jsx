@@ -110,24 +110,33 @@ export default function WorkflowUpload({ project, onNext }) {
 
   const canNext = thermalFiles.length > 0 || rgbFiles.length > 0;
 
+  const uploadInBatches = async (projectId, imageType, selectedFiles, chunkSize = 15) => {
+    const uploaded = [];
+    const totalBatches = Math.max(1, Math.ceil(selectedFiles.length / chunkSize));
+    for (let i = 0; i < selectedFiles.length; i += chunkSize) {
+      const batch = selectedFiles.slice(i, i + chunkSize);
+      const batchNo = Math.floor(i / chunkSize) + 1;
+      setStatusMsg(`Uploading ${imageType} images (${batchNo}/${totalBatches})...`);
+      const res = await uploadImages(projectId, imageType, batch);
+      uploaded.push(...(res.images || []));
+    }
+    return uploaded;
+  };
+
   const handleConfirm = async () => {
     setSubmitting(true);
     setError('');
     const projectId = project._id;
 
     try {
-      // Upload thermal images to backend
-      let thermalImages = [];
-      let rgbImages = [];
+      let thermalImages = project.thermalImages || [];
+      let rgbImages = project.rgbImages || [];
       if (thermalFiles.length > 0) {
-        setStatusMsg(`Uploading ${thermalFiles.length} thermal images...`);
-        thermalImages = (await uploadImages(projectId, 'thermal', thermalFiles)).images;
+        thermalImages = await uploadInBatches(projectId, 'thermal', thermalFiles);
       }
 
-      // Upload RGB images to backend
       if (rgbFiles.length > 0) {
-        setStatusMsg(`Uploading ${rgbFiles.length} RGB images...`);
-        rgbImages = (await uploadImages(projectId, 'rgb', rgbFiles)).images;
+        rgbImages = await uploadInBatches(projectId, 'rgb', rgbFiles);
       }
 
       // Trigger analysis on backend

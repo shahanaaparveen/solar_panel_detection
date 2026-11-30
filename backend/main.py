@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 import logging
 import os
+import threading
 from contextlib import asynccontextmanager
 import hashlib
 
@@ -19,6 +20,8 @@ from PIL import Image
 from database import (projects_col, detections_col, reports_col, jobs_col,
                       panels_col, findings_col, images_col, registrations_col, model_runs_col,
                       mappings_col, client as mongo_client, index_errors, storage_mode, storage_error)
+from vision.config import get_hybrid_thermal_config
+from vision.inference.hybrid_thermal_detector import resolve_dji_cli_path
 from vision.models.model_registry import registry
 from vision.preprocessing.image_loader import load_image
 from vision.inference.panel_detector import detect_panels
@@ -34,14 +37,27 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("solar_inspect")
 
 
+def _warm_configured_models():
+    for role in ("thermal_defect_detection", "panel_detection", "rgb_defect_detection"):
+        cfg = registry.configs.get(role)
+        if cfg and cfg.path.is_file():
+            try:
+                registry.get(role)
+                logger.info("Preloaded model weights for role %s", role)
+            except Exception as exc:
+                logger.warning("Background preload failed for role %s: %s", role, exc)
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    if not os.getenv("PYTEST_CURRENT_TEST"):
+        threading.Thread(target=_warm_configured_models, daemon=True).start()
     yield
     registry.unload()
 
 
 app = FastAPI(title="Solar Inspect API", version="2.0.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000").split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:4173,http://localhost:3000,http://127.0.0.1:3000").split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.include_router(mapping_router.router)
 app.include_router(registration_router.router)
 app.include_router(association_router.router)
@@ -49,7 +65,7 @@ UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads")).resolve()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
 MAX_UPLOAD_FILES = int(os.getenv("MAX_UPLOAD_FILES", "20"))
-ALLOWED_FORMATS = {"JPEG", "PNG", "TIFF", "BMP", "WEBP"}
+ALLOWED_FORMATS = {"JPEG", "MPO", "PNG", "TIFF", "BMP", "WEBP"}
 
 
 class ProjectPayload(BaseModel):
@@ -100,6 +116,10 @@ def project_view(doc):
     for image_type, field in (("thermal", "thermalImages"), ("rgb", "rgbImages")):
         result[field] = [{key: value for key, value in image.items() if key != "_id"}
                          for image in stored_images if image.get("imageType") == image_type]
+    latest_job = jobs_col.find_one({"projectId": project_id}, sort=[("createdAt", -1)], projection={"jobId": 1, "status": 1})
+    if latest_job:
+        result["latestJobId"] = latest_job.get("jobId")
+        result["latestJobStatus"] = latest_job.get("status")
     return serialize(result)
 
 
@@ -115,9 +135,17 @@ def health():
     models = registry.readiness()
     model_ready = all(value["status"] == "READY" for value in models.values())
     authentication = auth_status()
+    hybrid_cfg = get_hybrid_thermal_config()
     return {"application": "ALIVE", "database": {"status": database_status,
             "persistent": database_status == "CONNECTED", "index_errors": sorted(index_errors)},
             "models": models,
+            "hybrid_thermal": {
+                "enabled": hybrid_cfg["enabled"],
+                "sdk_available": resolve_dji_cli_path(hybrid_cfg["sdk_dir"]) is not None,
+                "confirmed_delta_c": hybrid_cfg["delta_threshold_c"],
+                "unconfirmed_delta_c": hybrid_cfg["unconfirmed_delta_c"],
+                "severity_status": "UNVALIDATED",
+            },
             "authentication": authentication,
             "analysis_service": "READY" if model_ready and database_status == "CONNECTED" and not index_errors and authentication != "MISCONFIGURED" else "DEGRADED"}
 
@@ -288,6 +316,13 @@ def analyze_images(project_id: str, background_tasks: BackgroundTasks,
         raise HTTPException(409, "Analysis request could not be created safely")
     background_tasks.add_task(process_analysis, project_id, job_id, image_ids)
     return serialize(job)
+
+
+@app.get("/api/projects/{project_id}/analysis", dependencies=[Depends(require_project_access)])
+def list_analysis_jobs(project_id: str):
+    if not projects_col.find_one({"_id": project_oid(project_id)}):
+        raise HTTPException(404, "Project not found")
+    return serialize_many(list(jobs_col.find({"projectId": project_id}).sort("createdAt", -1)))
 
 
 @app.get("/api/projects/{project_id}/analysis/{job_id}", dependencies=[Depends(require_project_access)])

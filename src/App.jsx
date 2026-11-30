@@ -88,7 +88,16 @@ export default function App() {
     <ProjectDetail
       project={currentProject}
       onBack={() => setScreen('projects')}
-      onContinue={() => { setWorkflowStep(1); setScreen('workflow'); }}
+      onContinue={(targetStep) => {
+        if (!currentProject) return;
+        const resolved = currentProject.jobId || !currentProject.latestJobId
+          ? currentProject
+          : { ...currentProject, jobId: currentProject.latestJobId };
+        setCurrentProject(resolved);
+        const hasImages = (resolved.thermalImages?.length || 0) > 0 || (resolved.rgbImages?.length || 0) > 0;
+        setWorkflowStep(typeof targetStep === 'number' ? targetStep : (hasImages && resolved.jobId ? 2 : 1));
+        setScreen('workflow');
+      }}
     />
   );
 
