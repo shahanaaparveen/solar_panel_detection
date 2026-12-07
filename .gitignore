@@ -30,6 +30,7 @@ raw/
 work/
 artifacts/
 dji_thermal_sdk*/
+backend/training/runs/
 
 # Uploads & temporary data (drone images)
 uploads/

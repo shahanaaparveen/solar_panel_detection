@@ -20,6 +20,16 @@ SUBSETS = {
     "val": ("PVDataset_train_033.zip",),
     "test": ("PVDataset_test_024.zip",),
 }
+FULL_TRAIN_SUBSETS = {
+    "train": (
+        "PVDataset_train_009.zip", "PVDataset_train_010.zip", "PVDataset_train_012.zip",
+        "PVDataset_train_016.zip", "PVDataset_train_017.zip", "PVDataset_train_018.zip",
+        "PVDataset_train_019.zip", "PVDataset_train_020.zip", "PVDataset_train_021.zip",
+        "PVDataset_train_029.zip", "PVDataset_train_034.zip",
+    ),
+    "val": ("PVDataset_train_033.zip",),
+    "test": ("PVDataset_test_024.zip",),
+}
 ROLE = {"train": "model fitting", "val": "held-out tuning (source train partition)",
         "test": "publisher test partition; within-city station holdout"}
 
@@ -45,7 +55,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True, type=Path, help="PVIS-10K source download directory")
     parser.add_argument("--output", required=True, type=Path, help="New prepared dataset directory outside the repository")
+    parser.add_argument("--all-train-stations", action="store_true",
+                        help="Include all 11 non-validation official training stations (keeps 033 as val and 9 final test sites sealed)")
     args = parser.parse_args()
+    subsets = FULL_TRAIN_SUBSETS if args.all_train_stations else SUBSETS
     source, output = args.source.resolve(), args.output.resolve()
     if output.exists() and any(output.iterdir()):
         raise SystemExit(f"Output exists and is not empty: {output}")
@@ -57,7 +70,7 @@ def main() -> None:
                "bbox_source": "publisher COCO bbox [x,y,width,height] in pixels",
                "splits": {}, "archives": {}}
 
-    for split, archives in SUBSETS.items():
+    for split, archives in subsets.items():
         image_dir = output / "images" / split
         label_dir = output / "labels" / split
         image_dir.mkdir(parents=True, exist_ok=True)

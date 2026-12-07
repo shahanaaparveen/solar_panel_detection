@@ -11,6 +11,16 @@ from backend.evaluation.detection_metrics import compute_detection_metrics
 from backend.evaluation.dataset_loader import load_yolo_dataset
 
 
+def _resolve_device(requested: str) -> str:
+    if requested != "auto":
+        return requested
+    try:
+        import torch
+        return "0" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", required=True, type=Path)
@@ -19,6 +29,9 @@ def main() -> None:
     parser.add_argument("--confidence", type=float, default=0.25)
     parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=int, default=4)
+    parser.add_argument("--device", default="auto", help="Inference device ('auto', '0', 'cpu')")
+    parser.add_argument("--iou", type=float, default=0.7, help="NMS IoU threshold")
+    parser.add_argument("--max-det", type=int, default=1500, help="Maximum detections per image")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if not args.checkpoint.is_file():
@@ -35,14 +48,19 @@ def main() -> None:
         raise SystemExit("Confidence must be within [0, 1]")
     if args.batch < 1:
         raise SystemExit("Batch size must be positive")
+    if args.max_det < 1:
+        raise SystemExit("max-det must be positive")
+    if not 0 < args.iou <= 1:
+        raise SystemExit("iou must be within (0, 1]")
+    device = _resolve_device(args.device)
     predictions, durations = {}, []
     image_id_by_path = {str(sample["image_path"].resolve()): sample["image_id"] for sample in samples}
     for offset in range(0, len(samples), args.batch):
         batch_samples = samples[offset:offset + args.batch]
         started = time.perf_counter()
         results = model.predict(source=[str(sample["image_path"]) for sample in batch_samples],
-                               imgsz=args.imgsz, conf=0.001, iou=0.7, max_det=912,
-                               device="cpu", verbose=False, batch=args.batch)
+                               imgsz=args.imgsz, conf=0.001, iou=args.iou, max_det=args.max_det,
+                               device=device, verbose=False, batch=args.batch)
         elapsed_per_image = (time.perf_counter() - started) * 1000 / max(1, len(results))
         for result in results:
             image_id = image_id_by_path[str(Path(result.path).resolve())]
@@ -68,9 +86,9 @@ def main() -> None:
     report = {"model": {"checkpoint": str(args.checkpoint.resolve()), "sha256": checkpoint_hash,
                         "architecture": "checkpoint architecture from Ultralytics metadata"},
               "dataset": dataset_info, "image_count": len(samples),
-              "inference": {"device": "cpu", "imgsz": args.imgsz, "batch": args.batch,
+              "inference": {"device": device, "imgsz": args.imgsz, "batch": args.batch,
                             "candidate_confidence": 0.001,
-                            "nms_iou": 0.7, "max_det": 912,
+                            "nms_iou": args.iou, "max_det": args.max_det,
                             "operating_confidence": args.confidence,
                             "latency_ms_per_image_mean": statistics.mean(durations),
                             "latency_ms_per_image_p50": statistics.median(durations),

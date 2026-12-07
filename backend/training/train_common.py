@@ -33,11 +33,22 @@ def run_training(role: str, description: str, argv=None):
     parser.add_argument("--split-manifest", required=True, type=Path,
                         help="JSON provenance manifest with disjoint train/val/test group IDs")
     parser.add_argument("--pretrained", required=True, help="Verified pretrained weights path or approved model identifier")
+    parser.add_argument("--task", choices=("detect", "segment"), default="detect")
     parser.add_argument("--imgsz", type=int, default=1024)
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--optimizer", default="auto")
     parser.add_argument("--lr0", type=float, default=0.01)
+    parser.add_argument("--cos-lr", action=argparse.BooleanOptionalAction, default=True,
+                        help="Use cosine learning rate schedule")
+    parser.add_argument("--amp", action=argparse.BooleanOptionalAction, default=True,
+                        help="Use automatic mixed precision (FP16) on GPU")
+    parser.add_argument("--close-mosaic", type=int, default=10,
+                        help="Disable mosaic augmentation for final N epochs")
+    parser.add_argument("--max-det", type=int, default=1500,
+                        help="Maximum detections per image during validation")
+    parser.add_argument("--cache", default="false", choices=("false", "ram", "disk"),
+                        help="Dataset image caching strategy")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="")
     parser.add_argument("--project", type=Path, default=Path("training/runs"))
@@ -78,14 +89,16 @@ def run_training(role: str, description: str, argv=None):
         "hsv_s": 0.0 if "thermal" in role else 0.4,
         "hsv_v": 0.0 if "thermal" in role else 0.4,
     }
+    cache_arg = False if args.cache == "false" else args.cache
     model = YOLO(args.pretrained)
     started = time.perf_counter()
     result = model.train(
         data=str(data_path), imgsz=args.imgsz, batch=args.batch, epochs=args.epochs,
-        optimizer=args.optimizer, lr0=args.lr0, seed=args.seed,
-        device=args.device or None, project=str(args.project), name=args.name,
-        patience=args.patience, workers=args.workers, task="detect", plots=True,
-        **augmentation,
+        optimizer=args.optimizer, lr0=args.lr0, cos_lr=args.cos_lr, amp=args.amp,
+        close_mosaic=args.close_mosaic, max_det=args.max_det, cache=cache_arg,
+        seed=args.seed, device=args.device or None, project=str(args.project),
+        name=args.name, patience=args.patience, workers=args.workers,
+        task=args.task, plots=True, **augmentation,
     )
     duration_seconds = time.perf_counter() - started
     trainer = getattr(model, "trainer", None)
@@ -99,7 +112,7 @@ def run_training(role: str, description: str, argv=None):
         ultralytics_version = "unknown"
     metadata = {
         "role": role,
-        "task": "detect",
+        "task": args.task,
         "ultralytics_version": ultralytics_version,
         "dataset_version": split_manifest["dataset_version"],
         "data_yaml": str(data_path),
@@ -109,7 +122,9 @@ def run_training(role: str, description: str, argv=None):
         "class_names": class_names,
         "pretrained_source": args.pretrained,
         "parameters": {"imgsz": args.imgsz, "batch": args.batch, "epochs": args.epochs,
-                       "optimizer": args.optimizer, "lr0": args.lr0, "seed": args.seed,
+                       "optimizer": args.optimizer, "lr0": args.lr0, "cos_lr": args.cos_lr,
+                       "amp": args.amp, "close_mosaic": args.close_mosaic,
+                       "max_det": args.max_det, "cache": args.cache, "seed": args.seed,
                        "device": args.device or "auto", "patience": args.patience,
                        "workers": args.workers, "augmentation": augmentation},
         "validation_metrics": {str(key): float(value) for key, value in metrics.items()
