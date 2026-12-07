@@ -7,11 +7,12 @@ export default function WorkflowReportPreview({ project, onUpdateProject, onNext
   const [findings, setFindings] = useState([]);
   const [panelObservations, setPanelObservations] = useState(0);
   const [saveError, setSaveError] = useState('');
+  const [savedStatus, setSavedStatus] = useState('');
   const [evidenceUrls, setEvidenceUrls] = useState({});
   useEffect(() => {
     if (!project._id) return;
     getFindings(project._id, project.jobId).then(setFindings).catch(() => setFindings([]));
-    getPanels(project._id).then(rows => setPanelObservations(rows.reduce((n, row) => n + (row.panels?.length || 0), 0))).catch(() => setPanelObservations(0));
+    getPanels(project._id, project.jobId).then(rows => setPanelObservations(rows.reduce((n, row) => n + (row.panels?.length || 0), 0))).catch(() => setPanelObservations(0));
   }, [project._id, project.jobId]);
   useEffect(() => {
     let disposed = false;
@@ -39,6 +40,7 @@ export default function WorkflowReportPreview({ project, onUpdateProject, onNext
   const save = async () => {
     try {
       const report = await saveReport(project._id, { title: `${info.projectName} Inspection Report`, notes: info.notes, jobId: project.jobId, metadata: info });
+      setSavedStatus(report.status || 'DRAFT_INCOMPLETE');
       onUpdateProject({ ...project, ...info, reportId: report._id,
         status: report.status === 'COMPLETED' ? 'Completed' : 'Analysis Incomplete' });
       setSaveError('');
@@ -65,6 +67,9 @@ export default function WorkflowReportPreview({ project, onUpdateProject, onNext
           <button style={s.btnPdf} onClick={printPdf}><Download size={13} /> Print / Save PDF</button>
         </div>
       </div>
+      {savedStatus && <div role="status" style={{ padding: '10px 12px', marginBottom: 14, border: '1px solid #f59e0b', borderRadius: 7, color: '#92400e', background: '#fffbeb' }}>
+        Report status: <strong>{savedStatus}</strong>{savedStatus !== 'COMPLETED' ? ' · This inspection has incomplete model or image processing; absence of detections must not be read as healthy.' : ''}
+      </div>}
 
       {/* Report document */}
       <div style={s.doc}>

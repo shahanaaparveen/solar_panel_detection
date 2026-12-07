@@ -13,6 +13,7 @@ _TEST_UPLOAD_DIR = Path(tempfile.mkdtemp(prefix="solar_pytest_uploads_"))
 os.environ["DB_NAME"] = _TEST_DB_NAME
 os.environ["UPLOAD_DIR"] = str(_TEST_UPLOAD_DIR)
 os.environ.setdefault("AUTH_ENABLED", "false")
+os.environ["ALLOW_IN_MEMORY_DEVELOPMENT"] = "true"
 os.environ["HYBRID_THERMAL_ENABLED"] = "false"
 
 

@@ -1,0 +1,7 @@
+# Segmentation predictor contract
+
+`backend/vision/schemas/panel_geometry.py` provides `InstancePrediction`, a validated standard record with instance/class identity, confidence, half-open image-pixel XYXY bounds, source image dimensions, versioned component/hole geometry, model ID/version, source image, inspection/job IDs and inference metadata. Geometry must be in original EXIF-oriented coordinates before serialization. `prediction.to_dict()` emits the versioned geometry and a first-exterior `mask` field for legacy consumers.
+
+`backend/vision/inference/segmentation_geometry.py` accepts a binary/probability array whose shape exactly matches the actual source tile. It lifts it by the recorded tile origin, traces components/holes, and emits original-image v1 geometry. It fails explicitly on shape mismatch rather than silently resizing a mask. The existing YOLO adapter also emits this format when `masks.data` is available; its older polygon fallback is labeled `POLYGON_FALLBACK_SINGLE_COMPONENT` and is not considered complete multipart mask evidence.
+
+`backend/vision/mapping/segmentation_adapter.py` validates image, inspection, job, image-size and coordinate-frame identity before invoking the existing panel mapping service. It preserves panel IDs, all components, model lineage and job scope. The test fixture is synthetic and verifies only the interface. No untrained model was registered, and no hardcoded predictions are produced by the runtime.

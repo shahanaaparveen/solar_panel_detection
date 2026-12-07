@@ -1,0 +1,7 @@
+# Phase 11.1 near-duplicate report
+
+Candidate analysis is limited to the 5,266 records in the frozen training manifest. The earlier audit used a 64-bit low-frequency DCT pHash and nominated seven pairs at Hamming distance <=4; it found no exact SHA-256 duplicate groups. A follow-up script computes 64-bit dHash and ORB ratio matches with RANSAC homography inliers, then creates side-by-side sheets. This adds local-feature evidence; no single hash threshold is treated as a duplicate verdict.
+
+Prior visual review showed all seven are neighboring, related-but-distinct captures with shifted framing, not byte-identical images. Pair list: stations 010 (`_0169_V`/`_0170_V`), 018 (`_0800_V`/`_0801_V`), 019 (`_0014_V`/`_0015_V`, `_0065_V`/`_0066_V`), 020 (`_0540_V`/`_0541_V`), 021 (`_0435_V`/`_0436_V`), and 034 (`_0806_V`/`_0809_V`). They all belong to the same station, so none crosses the frozen station split.
+
+Phase 11.1 expanded metric records: `D:\SolarInspectTraining\reports\phase11_1_near_duplicate_candidates_fresh.json`; contact sheets: `D:\SolarInspectTraining\reports\phase11_1_near_duplicate_sheets_fresh`. The sheets were visually inspected after generation from the fresh image audit. All seven are classified “related but distinct”; zero confirmed duplicates, zero distinct near-duplicate exclusions, zero false positives, and zero cross-station/cross-split candidate pairs. The JSON includes per-pair SHA-256, dimensions, station, filenames, pHash distance, dHash distance, ORB match/inlier metrics, and a human rationale. No images are removed or excluded.

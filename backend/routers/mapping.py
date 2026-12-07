@@ -76,7 +76,6 @@ def compute_project_mapping_snapshot(
     job_id: str | None = None,
     min_confidence: float = 0.25,
     iou_threshold: float = 0.55,
-    min_overlap: float = 0.2,
     enable_cross_image_registration: bool = False,
     auto_pair_registration: bool = False,
     max_time_window_hours: float = 24.0,
@@ -88,14 +87,25 @@ def compute_project_mapping_snapshot(
 
     upload_dir = get_upload_dir()
     if auto_pair_registration:
-        auto_register_project_pairs(project_id, upload_dir=upload_dir)
+        auto_register_project_pairs(project_id, upload_dir=upload_dir, job_id=job_id)
 
     images = list(images_col.find({"projectId": project_id}).sort("createdAt", 1))
     images_by_id = {img["imageId"]: img for img in images}
     rgb_images = [img for img in images if img.get("imageType") == "rgb"]
     thermal_images = [img for img in images if img.get("imageType") == "thermal"]
 
-    panel_docs = list(panels_col.find({"projectId": project_id}).sort("analyzedAt", -1))
+    panel_query = {"projectId": project_id}
+    if job_id:
+        # Include a legacy image result only if this job has no result for it.
+        # New inference writes one immutable panel result per job/image.
+        current_job_docs = list(panels_col.find({"projectId": project_id, "jobId": job_id}).sort("analyzedAt", -1))
+        current_image_ids = [row.get("imageId") for row in current_job_docs if row.get("imageId")]
+        legacy_query = {"projectId": project_id, "jobId": {"$exists": False}}
+        if current_image_ids:
+            legacy_query["imageId"] = {"$nin": current_image_ids}
+        panel_docs = current_job_docs + list(panels_col.find(legacy_query).sort("analyzedAt", -1))
+    else:
+        panel_docs = list(panels_col.find(panel_query).sort("analyzedAt", -1))
     rgb_registrations = (
         _run_rgb_overlap_registrations(project_id, rgb_images, upload_dir)
         if enable_cross_image_registration and len(rgb_images) >= 2
@@ -152,7 +162,10 @@ def compute_project_mapping_snapshot(
         for updated_doc in enriched_panel_docs:
             if updated_doc.get("status") == "COMPLETED":
                 to_save = {k: v for k, v in updated_doc.items() if k != "_id"}
-                panels_col.replace_one({"projectId": project_id, "imageId": to_save["imageId"]}, to_save, upsert=True)
+                panel_key = {"projectId": project_id, "imageId": to_save["imageId"]}
+                if to_save.get("jobId"):
+                    panel_key["jobId"] = to_save["jobId"]
+                panels_col.replace_one(panel_key, to_save, upsert=True)
 
     finding_query = {"projectId": project_id}
     det_query = {"projectId": project_id}
@@ -180,7 +193,10 @@ def compute_project_mapping_snapshot(
         if key in site_id_by_local:
             finding["sitePanelId"] = site_id_by_local[key]
 
-    registrations = [serialize_doc(r) for r in registrations_col.find({"projectId": project_id}).sort("createdAt", -1)]
+    registration_query = {"projectId": project_id}
+    if job_id:
+        registration_query["$or"] = [{"jobId": job_id}, {"jobId": {"$exists": False}}]
+    registrations = [serialize_doc(r) for r in registrations_col.find(registration_query).sort("createdAt", -1)]
     all_registrations = registrations + rgb_registrations + thermal_registrations
 
     dedup = deduplicate_findings_across_images(
@@ -221,7 +237,12 @@ def compute_project_mapping_snapshot(
     }
 
     if persist:
-        mappings_col.replace_one({"projectId": project_id}, dict(snapshot), upsert=True)
+        mapping_key = {"projectId": project_id}
+        if job_id:
+            mapping_key["jobId"] = job_id
+        else:
+            mapping_key["jobId"] = {"$exists": False}
+        mappings_col.replace_one(mapping_key, dict(snapshot), upsert=True)
 
     return snapshot
 
@@ -235,7 +256,6 @@ async def analyze_project_mapping(project_id: str, payload: MappingAnalyzeReques
         job_id=cfg.job_id,
         min_confidence=cfg.min_confidence,
         iou_threshold=cfg.iou_threshold,
-        min_overlap=cfg.min_overlap,
         enable_cross_image_registration=cfg.enable_cross_image_registration,
         auto_pair_registration=cfg.auto_pair_registration,
         max_time_window_hours=cfg.max_time_window_hours,
@@ -247,8 +267,13 @@ async def analyze_project_mapping(project_id: str, payload: MappingAnalyzeReques
 def get_project_mapping(project_id: str, job_id: str | None = None):
     if not projects_col.find_one({"_id": parse_project_oid(project_id)}):
         raise HTTPException(404, "Project not found")
-    saved = mappings_col.find_one({"projectId": project_id})
-    if saved and (job_id is None or saved.get("jobId") == job_id):
+    saved_query = {"projectId": project_id}
+    if job_id:
+        saved_query["jobId"] = job_id
+    else:
+        saved_query["jobId"] = {"$exists": False}
+    saved = mappings_col.find_one(saved_query)
+    if saved:
         return serialize_doc(saved)
     return compute_project_mapping_snapshot(project_id, job_id=job_id, persist=False)
 

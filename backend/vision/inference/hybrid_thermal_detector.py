@@ -23,9 +23,7 @@ from ..association.iou import box_iou
 from ..config import get_hybrid_thermal_config
 from ..models.model_registry import ModelLoadError, ModelUnavailable, registry
 from ..schemas.detection import Detection
-from .base_detector import infer, infer_array
-
-_DEFAULT_BASE_INFER = infer
+from .base_detector import infer
 
 logger = logging.getLogger("solar_inspect.hybrid_thermal")
 
@@ -273,48 +271,9 @@ def classify_severity_band(delta_c: float, bands: tuple[tuple[float, str], ...])
     return None
 
 
-def _to_grayscale_bgr(source_path: Path) -> np.ndarray:
-    """Convert EXIF-oriented source thermal frame to BGR->GRAY->BGR ndarray."""
-    with Image.open(source_path) as src:
-        rgb = np.asarray(ImageOps.exif_transpose(src).convert("RGB"))
-    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-
-
-def _write_grayscale_copy(source_path: Path, dst_path: Path) -> tuple[int, int]:
-    """Convert EXIF-oriented source thermal frame to BGR->GRAY->BGR on disk without modifying source."""
-    gray_bgr = _to_grayscale_bgr(source_path)
-    cv2.imwrite(str(dst_path), gray_bgr)
-    h, w = gray_bgr.shape[:2]
-    return w, h
-
-
-def _run_yolo_grayscale(image_path: Path, cfg: dict[str, Any]) -> tuple[list[dict], str, str | None]:
-    """Run thermal YOLO detector on grayscale BGR->GRAY->BGR copy; avoids disk PNG write when unpatched."""
-    imgsz = cfg.get("yolo_imgsz", 640)
-    conf = cfg.get("yolo_conf", 0.20)
-    use_gray = cfg.get("grayscale_yolo_input", True)
-    if infer is _DEFAULT_BASE_INFER and use_gray:
-        gray_bgr = _to_grayscale_bgr(image_path)
-        detections, _ms, version = infer_array(
-            "thermal_defect_detection",
-            gray_bgr,
-            "thermal",
-            image_size=imgsz,
-            confidence=conf,
-        )
-    else:
-        with tempfile.TemporaryDirectory(prefix="solar_gray_") as tmp:
-            gray_path = Path(tmp) / f"{image_path.stem}_gray.png"
-            _write_grayscale_copy(image_path, gray_path)
-            detections, _ms, version = infer(
-                "thermal_defect_detection",
-                gray_path if use_gray else image_path,
-                "thermal",
-                image_size=imgsz,
-                confidence=conf,
-            )
+def _run_yolo_grayscale(image_path: Path, _cfg: dict[str, Any]) -> tuple[list[dict], str, str | None]:
+    """Use the shared role configuration/preprocessing for hybrid YOLO confirmation."""
+    detections, _ms, version = infer("thermal_defect_detection", image_path, "thermal")
     sha = None
     try:
         sha = registry.get("thermal_defect_detection").get("sha256")

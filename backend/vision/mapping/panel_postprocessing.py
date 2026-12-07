@@ -1,7 +1,8 @@
 """Panel localization postprocessing: validation, clipping, suppression, and quality assessment."""
 from statistics import median
 from ..association.iou import box_iou, intersection_area
-from .geometry import clip_bbox, normalize_polygon, panel_record
+from .geometry import clip_bbox, geometry_mask_overlap, normalize_polygon, panel_record
+from ..schemas.panel_geometry import normalize_instance_geometry
 
 
 def _parse_input(payload_or_detections, image_width=None, image_height=None, image_id=None):
@@ -44,13 +45,20 @@ def suppress_duplicate_panels(panels, iou_threshold=0.55, containment_threshold=
         is_dup = False
         for existing in kept:
             ebox = existing["bbox"]
-            if box_iou(cbox, ebox) >= iou_threshold:
-                is_dup = True
-                break
             earea = max(1e-9, (ebox["x2"] - ebox["x1"]) * (ebox["y2"] - ebox["y1"]))
             inter = intersection_area(cbox, ebox)
-            if inter / min(carea, earea) >= containment_threshold:
+            bbox_candidate = (box_iou(cbox, ebox) >= iou_threshold or
+                              inter / min(carea, earea) >= containment_threshold)
+            if not bbox_candidate:
+                continue
+            if candidate.get("geometry_v2") and existing.get("geometry_v2"):
+                mask_iou, mask_containment = geometry_mask_overlap(
+                    candidate["geometry_v2"], existing["geometry_v2"]
+                )
+                is_dup = mask_iou >= iou_threshold or mask_containment >= containment_threshold
+            else:
                 is_dup = True
+            if is_dup:
                 break
         if is_dup:
             suppressed += 1
@@ -149,7 +157,7 @@ def postprocess_panel_detections(
         w = width or det_img_size.get("width")
         h = height or det_img_size.get("height")
         raw_box = det.get("bbox") or det
-        raw_poly = det.get("mask") or det.get("polygon") or det.get("geometry")
+        raw_poly = det.get("geometry_v2") or det.get("mask") or det.get("polygon") or det.get("geometry")
         try:
             record = panel_record(
                 raw_box,
@@ -159,7 +167,17 @@ def postprocess_panel_detections(
                 image_width=w,
                 image_height=h,
                 image_id=det.get("image_id") or img_id,
+                geometry_v2=raw_poly if isinstance(raw_poly, dict) else None,
+                provenance={key: det.get(key) for key in (
+                    "instance_id", "inspection_id", "job_id", "model_id", "model_version",
+                    "model_sha256", "model_run_id", "inference_metadata",
+                    "mask_geometry_status", "mask_geometry_error",
+                )},
             )
+            if not isinstance(raw_poly, dict) and raw_poly is not None and w is not None and h is not None:
+                record["geometry_v2"] = normalize_instance_geometry(
+                    raw_poly, image_width=w, image_height=h
+                )
             if det.get("class_id") is not None:
                 record["source_class_id"] = int(det["class_id"])
             if det.get("class_name"):

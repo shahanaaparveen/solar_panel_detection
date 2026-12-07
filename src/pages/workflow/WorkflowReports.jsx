@@ -18,7 +18,7 @@ export default function WorkflowReports({ project, onBackToProjects }) {
       }
       const [rows, panels] = await Promise.all([
         getFindings(project._id, saved.jobId || project.jobId),
-        getPanels(project._id),
+        getPanels(project._id, project.jobId),
       ]);
       setDefectRows(rows);
       setPanelCount(panels.reduce((n, row) => n + (row.panels?.length || 0), 0));

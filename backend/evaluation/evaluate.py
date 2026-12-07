@@ -6,18 +6,28 @@ from .evaluation_report import write_report
 from .latency import summarize_latency
 from .prediction_runner import run_predictions
 from .segmentation_metrics import evaluate_segmentation
+from .threshold_calibration import (
+    DEFAULT_CONFIDENCE_THRESHOLDS,
+    calibrate_confidence_thresholds,
+    write_threshold_plots,
+)
 from ..vision.models.model_registry import registry
 
 
 def evaluate_model(model_role, images_dir, labels_dir, *, manifest_path=None, split=None,
-                   require_site_holdout=False, confidence=None, output_path=None):
+                   require_site_holdout=False, confidence=None, confidence_sweep=False, output_path=None):
     samples, dataset_info = load_yolo_dataset(images_dir, labels_dir,
         manifest_path=manifest_path, split=split, require_site_holdout=require_site_holdout)
     entry = registry.get(model_role)
-    evaluation_threshold = confidence if confidence is not None else entry["config"].confidence
+    evaluation_threshold = confidence if confidence is not None else entry["settings"]["confidence"]
+    if not 0.0 <= evaluation_threshold <= 1.0:
+        raise ValueError("Evaluation confidence threshold must be in [0, 1]")
+    if confidence_sweep and (dataset_info.get("split") != "validation" or not dataset_info.get("site_split_verified")):
+        raise ValueError("Confidence calibration requires a site-disjoint validation split")
+    inference_threshold = min([evaluation_threshold, *DEFAULT_CONFIDENCE_THRESHOLDS]) if confidence_sweep else evaluation_threshold
     # Collect low-confidence candidates so reports can surface them separately.
     predictions, latencies, model_info = run_predictions(model_role, samples,
-        confidence=min(0.001, evaluation_threshold))
+        confidence=min(0.001, inference_threshold))
     class_names = entry["names"]
     if model_role == "panel_detection":
         targets = entry["target_class_ids"]
@@ -50,10 +60,25 @@ def evaluate_model(model_role, images_dir, labels_dir, *, manifest_path=None, sp
         "segmentation_metrics": segmentation,
         "warnings": warnings,
         "error_analysis": detection_metrics.get("errors", {})}
+    if confidence_sweep:
+        report["confidence_calibration"] = {
+            "status": "VALIDATION_ONLY",
+            "iou_threshold": 0.5,
+            "nms_iou": entry["settings"]["nms_iou"],
+            "thresholds": calibrate_confidence_thresholds(
+                samples, predictions, class_names, DEFAULT_CONFIDENCE_THRESHOLDS,
+            ),
+            "selected_threshold": None,
+            "selection_note": "Review validation tradeoffs and operational false-negative cost; no threshold is selected automatically.",
+        }
     if output_path:
         report_path = Path(output_path)
         report["error_visualizations"] = write_error_visualizations(samples, predictions,
             report["error_analysis"], report_path.parent / f"{report_path.stem}_errors",
             class_names, confidence_threshold=evaluation_threshold)
+        if confidence_sweep:
+            report["confidence_calibration"]["plots"] = write_threshold_plots(
+                report["confidence_calibration"], report_path.with_suffix(""),
+            )
         write_report(report, output_path)
     return report

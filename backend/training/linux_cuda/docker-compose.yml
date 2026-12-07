@@ -1,0 +1,29 @@
+services:
+  pvis-segmentation:
+    build:
+      context: .
+      args:
+        CUDA_TOOLKIT_BASE: nvidia/cuda:12.6.3-devel-ubuntu22.04
+        MMCV_REF: v2.1.0
+        MMDET_REF: v3.2.0
+    image: solar-inspect-pvis-segmentation:official-core
+    environment:
+      CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-all}
+      PVIS_DATA_ROOT: /data/pvis10k
+      CHECKPOINT_ROOT: /checkpoints
+      OUTPUT_ROOT: /outputs
+      PVDATASET_ROOT: /opt/PVDataset
+      TRAIN_OUTPUT_DIR: ${TRAIN_OUTPUT_DIR:-/outputs/phase11_2_mask_rcnn_run}
+    volumes:
+      - ${PVIS_DATA_ROOT:?Set PVIS_DATA_ROOT to the verified PVIS-10K data root}:/data/pvis10k:ro
+      - ${CHECKPOINT_ROOT:?Set CHECKPOINT_ROOT to a read-only pretrained/model checkpoint directory}:/checkpoints:ro
+      - ${PVDATASET_ROOT:?Set PVDATASET_ROOT to the inspected official PVDataset checkout}:/opt/PVDataset:ro
+      - ${OUTPUT_ROOT:?Set OUTPUT_ROOT to an external writable training-output directory}:/outputs
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: ["gpu-check"]

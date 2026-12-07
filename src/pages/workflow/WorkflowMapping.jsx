@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, ArrowRight, RefreshCw, AlertTriangle, CheckCircle2, HelpCircle } from 'lucide-react';
 import {
   analyzeProjectMapping,
+  analyzeProjectAssociation,
   autoRegisterImages,
   getFindings,
   getPanels,
@@ -82,10 +83,10 @@ export default function WorkflowMapping({ project, onNext }) {
     setActionError('');
     try {
       const [panelsRes, findingsRes, mappingRes, regRes] = await Promise.allSettled([
-        getPanels(project._id),
+        getPanels(project._id, project.jobId),
         getFindings(project._id, project.jobId),
         getProjectMapping(project._id, project.jobId),
-        getRegistrationOverview(project._id),
+        getRegistrationOverview(project._id, project.jobId),
       ]);
       if (panelsRes.status === 'fulfilled') setRgbResults(panelsRes.value || []);
       if (findingsRes.status === 'fulfilled') setFindings(findingsRes.value || []);
@@ -94,6 +95,8 @@ export default function WorkflowMapping({ project, onNext }) {
         if (mappingRes.value?.panelResults?.length) setRgbResults(mappingRes.value.panelResults);
       }
       if (regRes.status === 'fulfilled') setRegOverview(regRes.value);
+      const failedRequests = [panelsRes, findingsRes, mappingRes, regRes].filter(result => result.status === 'rejected');
+      if (failedRequests.length) setActionError('Some mapping or registration records could not be loaded. Check the API and retry.');
     } finally {
       setPanelsLoading(false);
     }
@@ -179,7 +182,7 @@ export default function WorkflowMapping({ project, onNext }) {
     setRegistering(true);
     setActionError('');
     try {
-      const result = await registerImages(project._id, rgbImage.imageId, thermalImage.imageId);
+      const result = await registerImages(project._id, rgbImage.imageId, thermalImage.imageId, project.jobId);
       setRegistration(result);
       await loadMappingState();
     } catch (error) {
@@ -193,9 +196,10 @@ export default function WorkflowMapping({ project, onNext }) {
     setRegistering(true);
     setActionError('');
     try {
-      const res = await autoRegisterImages(project._id);
+      const res = await autoRegisterImages(project._id, {}, project.jobId);
       if (res.results?.length) setRegistration(res.results[0]);
       await loadMappingState();
+      if (!res.results?.length) setActionError('No RGB/thermal image pair was available for registration in this inspection.');
     } catch (error) {
       setActionError(error.response?.data?.detail || 'Auto-registration failed.');
     } finally {
@@ -211,8 +215,14 @@ export default function WorkflowMapping({ project, onNext }) {
         job_id: project.jobId || null,
         enable_cross_image_registration: rgbImages.length >= 2 || thermalImages.length >= 2,
       });
-      setMappingData(res);
-      if (res?.panelResults?.length) setRgbResults(res.panelResults);
+      // Mapping establishes panel geometry; association then updates persisted
+      // findings against that geometry and returns a refreshed project snapshot.
+      const associated = await analyzeProjectAssociation(project._id, {
+        job_id: project.jobId || null,
+      });
+      setMappingData(associated || res);
+      if ((associated || res)?.panelResults?.length) setRgbResults((associated || res).panelResults);
+      setFindings(await getFindings(project._id, project.jobId));
     } catch (error) {
       setActionError(error.response?.data?.detail || 'Mapping analysis failed.');
     } finally {
@@ -514,7 +524,7 @@ const s = {
   qSub: { fontSize: 11, color: '#94a3b8', marginTop: 3 },
   tableCard: { background: '#111827', border: '1px solid #1e2d45', borderRadius: 10, padding: 16, marginBottom: 16 },
   tabBtn: { padding: '5px 11px', borderRadius: 6, background: '#0b1120', border: '1px solid #1e2d45', color: '#94a3b8', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' },
-  tabBtnActive: { background: '#1e1b4b', borderColor: '#6366f1', color: '#e0e7ff' },
+  tabBtnActive: { background: '#1e1b4b', border: '1px solid #6366f1', color: '#e0e7ff' },
   table: { width: '100%', borderCollapse: 'collapse' },
   th: { padding: '9px 12px', textAlign: 'left', fontSize: 11, color: '#64748b', fontWeight: 600, textTransform: 'uppercase', borderBottom: '1px solid #1e2d45' },
   td: { padding: '9px 12px', fontSize: 12.5, color: '#cbd5e1', borderBottom: '1px solid #0b1120' },

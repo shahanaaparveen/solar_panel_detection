@@ -18,7 +18,7 @@ from bson import ObjectId
 from main import app
 from main import _transform_box
 from database import (storage_mode, images_col, detections_col, findings_col, jobs_col,
-                      panels_col, registrations_col, projects_col)
+                      mappings_col, panels_col, registrations_col, projects_col)
 import main
 from vision.mapping.panel_geometry import panel_record
 from vision.inference import job_processor
@@ -119,6 +119,7 @@ def test_upload_and_analysis_job_never_fabricate_missing_model_predictions(empty
         assert all(d["status"] == "MODEL_UNAVAILABLE" and d["detections"] == [] for d in detections)
         panel_results = client.get(f"/api/projects/{project_id}/panels").json()
         assert len(panel_results) == 1
+        assert panel_results[0]["jobId"] == job_id
         assert panel_results[0]["status"] == "MODEL_UNAVAILABLE"
         assert panel_results[0]["panels"] == []
         before_retry = findings_col.count_documents({"jobId": job_id})
@@ -156,6 +157,8 @@ def test_incomplete_job_saves_an_explicit_draft_report_snapshot(empty_model_regi
         data = report.json()
         assert data["status"] == "DRAFT_INCOMPLETE"
         assert data["jobStatus"] == "PARTIALLY_COMPLETED"
+        assert data["mappingStatus"] == "NOT_RUN"
+        assert data["mappingSnapshot"] is None
         assert data["images"]
         assert data["imageResults"]
         assert data["modelRuns"]
@@ -236,6 +239,39 @@ def test_multiple_rgb_and_thermal_images_keep_independent_model_states():
         assert len(client.get(f"/api/projects/{project_id}/detections", params={"job_id": job["jobId"]}).json()) == 4
 
 
+def test_same_project_image_results_and_mapping_snapshots_are_isolated_per_job(empty_model_registry):
+    with TestClient(app) as client:
+        project_id = client.post("/api/projects", json={"projectName": "Two inspections"}).json()["_id"]
+        uploaded = client.post(f"/api/projects/{project_id}/upload", data={"image_type": "rgb"},
+            files={"files": ("one-flight.png", _png(), "image/png")})
+        assert uploaded.status_code == 200
+
+        job_ids = []
+        for request_id in ("inspection-one", "inspection-two"):
+            created = client.post(f"/api/projects/{project_id}/analyze", headers={"Idempotency-Key": request_id})
+            assert created.status_code == 202
+            job_ids.append(created.json()["jobId"])
+        assert job_ids[0] != job_ids[1]
+
+        for job_id in job_ids:
+            assert len(client.get(f"/api/projects/{project_id}/detections", params={"job_id": job_id}).json()) == 1
+            panel_rows = client.get(f"/api/projects/{project_id}/panels", params={"job_id": job_id}).json()
+            assert len(panel_rows) == 1
+            assert panel_rows[0]["jobId"] == job_id
+            mapping_result = client.post(f"/api/projects/{project_id}/mapping/analyze", json={"job_id": job_id})
+            assert mapping_result.status_code == 200
+            assert mapping_result.json()["jobId"] == job_id
+
+        assert mappings_col.count_documents({"projectId": project_id}) == 2
+        for job_id in job_ids:
+            saved = client.get(f"/api/projects/{project_id}/mapping", params={"job_id": job_id})
+            assert saved.status_code == 200
+            assert saved.json()["jobId"] == job_id
+            report = client.post(f"/api/projects/{project_id}/report", json={"jobId": job_id})
+            assert report.status_code == 200
+            assert report.json()["jobId"] == job_id
+
+
 def test_synthetic_upload_to_inference_mapping_findings_and_report(monkeypatch, tmp_path):
     """Synthetic model outputs exercise the real queue and persistence path; they are not model results."""
     monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path)
@@ -254,11 +290,12 @@ def test_synthetic_upload_to_inference_mapping_findings_and_report(monkeypatch, 
             "normalized_bbox": {"x1": 20/64, "y1": 12/48, "x2": 30/64, "y2": 24/48},
             "coordinate_convention": "xyxy_pixels_exif_oriented"}]}
 
-    def synthetic_panel_inference(_path, image_id=None):
+    def synthetic_panel_inference(_path, image_id=None, project_id=None, job_id=None):
         panel_run = f"synthetic-panel-run-{image_id}"
         return {"status": "COMPLETED", "image_id": image_id, "image_dimensions": {"width": 64, "height": 48},
             "model_id": "synthetic-panel-model", "model_version": "fixture-v1",
             "model_sha256": "e" * 64, "model_run_id": panel_run,
+                "projectId": project_id, "jobId": job_id,
             "model_metadata": {"model_id": "synthetic-panel-model", "version": "fixture-v1", "sha256": "e" * 64},
             "inference_ms": 1.5, "panels": [panel_record((5, 5, 55, 43), 0.97, "IMGfixture-R01C01")]}
 
@@ -285,7 +322,11 @@ def test_synthetic_upload_to_inference_mapping_findings_and_report(monkeypatch, 
         thermal_finding = next(row for row in findings if row["modality"] == "thermal")
         assert rgb_finding["matchStatus"] == "MATCHED"
         assert thermal_finding["matchStatus"] == "UNREGISTERED"
+        mapping = client.post(f"/api/projects/{project_id}/mapping/analyze", json={"job_id": job_id})
+        assert mapping.status_code == 200
         report = client.post(f"/api/projects/{project_id}/report", json={"jobId": job_id, "title": "Synthetic"}).json()
         assert report["status"] == "COMPLETED"
         assert report["findingCount"] == 2
         assert len(report["modelRuns"]) == 3
+        assert report["mappingStatus"] == "PERSISTED"
+        assert len(report["mappingSnapshot"]["panelResults"]) == 1

@@ -15,7 +15,7 @@ const fields = [
   { key: 'notes',         label: 'Additional Notes',   placeholder: 'Any special instructions...' },
 ];
 
-export default function NewProjectInfo({ onBack, onCreate }) {
+export default function NewProjectInfo({ onBack, onCreate, loading = false, apiError = '' }) {
   const [form, setForm] = useState({});
   const [errors, setErrors] = useState({});
 
@@ -75,7 +75,8 @@ export default function NewProjectInfo({ onBack, onCreate }) {
 
           <div style={s.footer}>
             <button style={s.btnOutline} onClick={onBack}>Cancel</button>
-            <button style={s.btnPrimary} onClick={handleNext}>Next — Upload Images <ArrowRight size={14} /></button>
+            {apiError && <div role="alert" style={{ color: '#b91c1c', fontSize: 12, alignSelf: 'center' }}>{apiError}</div>}
+            <button style={{ ...s.btnPrimary, opacity: loading ? 0.6 : 1 }} onClick={handleNext} disabled={loading}>{loading ? 'Creating…' : <>Next — Upload Images <ArrowRight size={14} /></>}</button>
           </div>
         </div>
       </div>

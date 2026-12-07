@@ -1,5 +1,7 @@
 """Multi-strategy keypoint and descriptor extraction for same-modal and cross-modal imagery."""
 
+MAX_REGISTRATION_FEATURES = 8000
+
 
 def preprocess_for_matching(gray_image, strategy="raw"):
     """Prepare grayscale image for keypoint detection using raw or structural gradient views."""
@@ -29,7 +31,7 @@ def extract_features(gray_image, detector_name="SIFT", preprocess="raw"):
     prepared = preprocess_for_matching(gray_image, strategy=preprocess)
     chosen = detector_name.upper()
     if chosen == "SIFT" and hasattr(cv2, "SIFT_create"):
-        detector = cv2.SIFT_create()
+        detector = cv2.SIFT_create(nfeatures=MAX_REGISTRATION_FEATURES)
         used_name = "SIFT"
     elif chosen in {"SIFT", "AKAZE"} and hasattr(cv2, "AKAZE_create"):
         detector = cv2.AKAZE_create()
@@ -38,4 +40,14 @@ def extract_features(gray_image, detector_name="SIFT", preprocess="raw"):
         detector = cv2.ORB_create(nfeatures=2500)
         used_name = "ORB"
     keypoints, descriptors = detector.detectAndCompute(prepared, None)
+    if descriptors is not None and len(keypoints) > MAX_REGISTRATION_FEATURES:
+        # Bound dense, high-resolution captures before BFMatcher. OpenCV's matcher
+        # has per-train-image descriptor limits; an overflow should degrade to an
+        # explicit UNREGISTERED result instead of crashing the registration path.
+        selected = sorted(
+            range(len(keypoints)),
+            key=lambda index: (-keypoints[index].response, index),
+        )[:MAX_REGISTRATION_FEATURES]
+        keypoints = [keypoints[index] for index in selected]
+        descriptors = descriptors[selected]
     return keypoints or [], descriptors, used_name

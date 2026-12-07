@@ -18,14 +18,23 @@ def refresh_project_associations(project_id: str, *, job_id: str | None = None, 
     if not projects_col.find_one({"_id": parse_project_oid(project_id)}):
         raise HTTPException(404, "Project not found")
 
-    panels_by_image = {
-        row["imageId"]: row.get("panels", [])
-        for row in panels_col.find({"projectId": project_id, "status": "COMPLETED"})
-    }
-    regs = {
-        row["movingImageId"]: row
-        for row in registrations_col.find({"projectId": project_id, "status": "REGISTERED"})
-    }
+    panel_query = {"projectId": project_id, "status": "COMPLETED"}
+    registration_query = {"projectId": project_id, "status": "REGISTERED"}
+    if job_id:
+        panel_query["$or"] = [{"jobId": job_id}, {"jobId": {"$exists": False}}]
+        registration_query["$or"] = [{"jobId": job_id}, {"jobId": {"$exists": False}}]
+    panels_by_image = {}
+    panel_rows = list(panels_col.find(panel_query))
+    panel_rows.sort(key=lambda row: row.get("jobId") == job_id if job_id else True)
+    for row in panel_rows:
+        if row.get("imageId") not in panels_by_image or row.get("jobId") == job_id:
+            panels_by_image[row["imageId"]] = row.get("panels", [])
+    regs = {}
+    registration_rows = list(registrations_col.find(registration_query))
+    registration_rows.sort(key=lambda row: row.get("jobId") == job_id if job_id else True)
+    for row in registration_rows:
+        if row.get("movingImageId") not in regs or row.get("jobId") == job_id:
+            regs[row["movingImageId"]] = row
     query = {"projectId": project_id}
     if job_id:
         query["jobId"] = job_id
@@ -86,7 +95,6 @@ def refresh_project_associations(project_id: str, *, job_id: str | None = None, 
     snapshot = compute_project_mapping_snapshot(
         project_id,
         job_id=job_id,
-        min_overlap=min_overlap,
         max_time_window_hours=max_time_window_hours,
         persist=True,
     )

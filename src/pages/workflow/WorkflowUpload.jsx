@@ -2,11 +2,9 @@ import { useRef, useState, useEffect } from 'react';
 import { FolderOpen, CheckCircle, X, Image, ArrowRight, Loader } from 'lucide-react';
 import { uploadImages, analyzeImages, getAnalysisJob } from '../../api';
 
-function UploadSection({ label, files, setFiles, done, setDone }) {
+function UploadSection({ label, files, setFiles, uploaded, uploadProgress }) {
   const fileRef   = useRef();
   const folderRef = useRef();
-  const [progress, setProgress]   = useState(0);
-  const [uploading, setUploading] = useState(false);
   const [dragging, setDragging]   = useState(false);
 
   useEffect(() => {
@@ -17,18 +15,12 @@ function UploadSection({ label, files, setFiles, done, setDone }) {
   }, []);
 
   const handle = (list) => {
-    const ok = Array.from(list).filter(f => /\.(jpg|jpeg|png|tif|tiff)$/i.test(f.name));
+    const ok = Array.from(list).filter(f => /\.(jpg|jpeg|png|tif|tiff|bmp|webp)$/i.test(f.name));
     if (!ok.length) return;
-    setFiles(ok); setDone(false); setProgress(0); setUploading(true);
-    let p = 0;
-    const iv = setInterval(() => {
-      p = Math.min(100, p + Math.max(2, Math.round(100 / (ok.length * 2))));
-      setProgress(p);
-      if (p >= 100) { clearInterval(iv); setUploading(false); setDone(true); }
-    }, 80);
+    setFiles(ok);
   };
 
-  const clear = () => { setFiles([]); setDone(false); setProgress(0); setUploading(false); };
+  const clear = () => setFiles([]);
 
   return (
     <div style={s.card}>
@@ -36,7 +28,7 @@ function UploadSection({ label, files, setFiles, done, setDone }) {
       <div
         style={{
           ...s.zone,
-          borderColor: dragging ? '#b91c1c' : '#d9e2f0',
+          border: `2px dashed ${dragging ? '#b91c1c' : '#d9e2f0'}`,
           background: dragging ? 'rgba(185,28,28,0.04)' : '#ffffff',
           boxShadow: dragging ? '0 0 0 3px rgba(185,28,28,0.08)' : 'none'
         }}
@@ -54,23 +46,23 @@ function UploadSection({ label, files, setFiles, done, setDone }) {
             <Image size={14} /> Select Files
           </button>
         </div>
-        <p style={{ color: '#55657f', fontSize: 11, marginTop: 12 }}>Supported: .jpg .jpeg .png .tif</p>
+        <p style={{ color: '#55657f', fontSize: 11, marginTop: 12 }}>Supported: JPEG, PNG, TIFF, BMP, WEBP</p>
       </div>
 
       <input ref={folderRef} type="file" multiple style={{ display: 'none' }} onChange={e => handle(e.target.files)} />
-      <input ref={fileRef} type="file" multiple accept=".jpg,.jpeg,.png,.tif,.tiff" style={{ display: 'none' }} onChange={e => handle(e.target.files)} />
+      <input ref={fileRef} type="file" multiple accept=".jpg,.jpeg,.png,.tif,.tiff,.bmp,.webp" style={{ display: 'none' }} onChange={e => handle(e.target.files)} />
 
-      {(uploading || done) && files.length > 0 && (
+      {uploadProgress !== null && files.length > 0 && (
         <div style={{ marginTop: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}>
             <span>
-              {done
-                ? <span style={{ color: '#0a2545', display: 'flex', alignItems: 'center', gap: 5 }}><CheckCircle size={13} color="#0a2545" /> {files.length} files ready</span>
-                : `Loading ${Math.round(progress / 100 * files.length)}/${files.length}`}
+              {uploaded
+                ? <span style={{ color: '#0a2545', display: 'flex', alignItems: 'center', gap: 5 }}><CheckCircle size={13} color="#0a2545" /> {files.length} files uploaded</span>
+                : `Uploading files`}
             </span>
-            <span style={{ color: '#55657f' }}>{progress}%</span>
+            <span style={{ color: '#55657f' }}>{uploadProgress}%</span>
           </div>
-          <div style={s.progressBar}><div style={{ ...s.progressFill, width: `${progress}%` }} /></div>
+          <div style={s.progressBar}><div style={{ ...s.progressFill, width: `${uploadProgress}%` }} /></div>
         </div>
       )}
 
@@ -86,7 +78,7 @@ function UploadSection({ label, files, setFiles, done, setDone }) {
                 <Image size={12} color="#0a2545" />
                 <span style={s.fileName}>{f.webkitRelativePath || f.name}</span>
                 <span style={{ color: '#55657f', fontSize: 11, flexShrink: 0 }}>{(f.size / 1024).toFixed(0)} KB</span>
-                <button style={s.btnX} onClick={() => { const u = files.filter((_, j) => j !== i); setFiles(u); if (!u.length) clear(); }}>
+                <button style={s.btnX} onClick={() => { const u = files.filter((_, j) => j !== i); setFiles(u); }}>
                   <X size={12} />
                 </button>
               </div>
@@ -101,8 +93,9 @@ function UploadSection({ label, files, setFiles, done, setDone }) {
 export default function WorkflowUpload({ project, onNext }) {
   const [thermalFiles, setThermalFiles] = useState([]);
   const [rgbFiles, setRgbFiles]         = useState([]);
-  const [thermalDone, setThermalDone]   = useState(false);
-  const [rgbDone, setRgbDone]           = useState(false);
+  const [thermalProgress, setThermalProgress] = useState(null);
+  const [rgbProgress, setRgbProgress] = useState(null);
+  const [uploadedTypes, setUploadedTypes] = useState({ thermal: false, rgb: false });
   const [submitting, setSubmitting]     = useState(false);
   const [statusMsg, setStatusMsg]       = useState('');
   const [error, setError] = useState('');
@@ -113,19 +106,33 @@ export default function WorkflowUpload({ project, onNext }) {
   const uploadInBatches = async (projectId, imageType, selectedFiles, chunkSize = 15) => {
     const uploaded = [];
     const totalBatches = Math.max(1, Math.ceil(selectedFiles.length / chunkSize));
+    const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0) || 1;
+    let completedBytes = 0;
+    const setProgress = imageType === 'thermal' ? setThermalProgress : setRgbProgress;
+    setProgress(0);
     for (let i = 0; i < selectedFiles.length; i += chunkSize) {
       const batch = selectedFiles.slice(i, i + chunkSize);
       const batchNo = Math.floor(i / chunkSize) + 1;
+      const batchBytes = batch.reduce((sum, file) => sum + file.size, 0);
       setStatusMsg(`Uploading ${imageType} images (${batchNo}/${totalBatches})...`);
-      const res = await uploadImages(projectId, imageType, batch);
+      const res = await uploadImages(projectId, imageType, batch, {
+        onUploadProgress: event => {
+          const sent = event.total ? Math.min(batchBytes, batchBytes * event.loaded / event.total) : 0;
+          setProgress(Math.min(100, Math.round((completedBytes + sent) / totalBytes * 100)));
+        },
+      });
       uploaded.push(...(res.images || []));
+      completedBytes += batchBytes;
     }
+    setProgress(100);
+    setUploadedTypes(current => ({ ...current, [imageType]: true }));
     return uploaded;
   };
 
   const handleConfirm = async () => {
     setSubmitting(true);
     setError('');
+    setUploadedTypes({ thermal: false, rgb: false });
     const projectId = project._id;
 
     try {
@@ -165,8 +172,8 @@ export default function WorkflowUpload({ project, onNext }) {
       <div style={s.pageSub}>Upload drone-captured thermal and RGB images for <strong style={{ color: '#0a2545' }}>{project.projectName}</strong></div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 32 }}>
-        <UploadSection label="Thermal Images" files={thermalFiles} setFiles={setThermalFiles} done={thermalDone} setDone={setThermalDone} />
-        <UploadSection label="RGB Images"     files={rgbFiles}     setFiles={setRgbFiles}     done={rgbDone}     setDone={setRgbDone} />
+        <UploadSection label="Thermal Images" files={thermalFiles} setFiles={files => { setThermalFiles(files); setThermalProgress(null); setUploadedTypes(current => ({ ...current, thermal: false })); }} uploaded={uploadedTypes.thermal} uploadProgress={thermalProgress} />
+        <UploadSection label="RGB Images"     files={rgbFiles}     setFiles={files => { setRgbFiles(files); setRgbProgress(null); setUploadedTypes(current => ({ ...current, rgb: false })); }} uploaded={uploadedTypes.rgb} uploadProgress={rgbProgress} />
       </div>
 
       <div style={s.footer}>
@@ -199,7 +206,7 @@ const s = {
   pageSub: { fontSize: 13, color: '#55657f', marginBottom: 24 },
   card: { background: '#ffffff', border: '1px solid #d9e2f0', borderRadius: 10, padding: 18, boxShadow: '0 2px 8px rgba(10,37,69,0.04)' },
   cardTitle: { fontSize: 16, fontWeight: 700, marginBottom: 14, color: '#0a2545' },
-  zone: { border: '2px dashed', borderRadius: 9, padding: '32px 20px', textAlign: 'center', transition: 'border-color 0.2s', background: '#ffffff' },
+  zone: { borderRadius: 9, padding: '32px 20px', textAlign: 'center', transition: 'border-color 0.2s', background: '#ffffff' },
   btnPrimary: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 18px', background: '#0a2545', color: '#fff', border: 'none', borderRadius: 7, fontSize: 13, fontWeight: 700, cursor: 'pointer' },
   btnOutline: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 18px', background: 'transparent', color: '#0a2545', border: '1px solid #d9e2f0', borderRadius: 7, fontSize: 13, fontWeight: 600, cursor: 'pointer' },
   btnClear: { padding: '3px 10px', background: 'transparent', color: '#b91c1c', border: '1px solid #f6b3b3', borderRadius: 5, fontSize: 11, cursor: 'pointer' },

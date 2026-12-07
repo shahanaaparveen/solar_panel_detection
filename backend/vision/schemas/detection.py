@@ -26,6 +26,13 @@ class Detection:
     severity_band: Optional[str] = None
     severity_status: str = "UNVALIDATED"
     detection_source: Optional[str] = None
+    geometry_v2: Optional[dict] = None
+    instance_id: Optional[str] = None
+    model_framework: Optional[str] = None
+    inference_timestamp: Optional[str] = None
+    project_id: Optional[str] = None
+    job_id: Optional[str] = None
+    prediction_provenance: Optional[dict] = None
 
     def to_dict(self):
         return asdict(self)

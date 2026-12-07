@@ -12,6 +12,7 @@ from vision.mapping.row_clustering import map_panel_rows
 from vision.risk.severity_engine import assess_finding
 from vision.preprocessing.thermal_metrics import thermal_pixel_metrics
 from vision.registration.image_alignment import align_images
+from vision.registration.feature_extraction import MAX_REGISTRATION_FEATURES, extract_features
 
 
 def test_iou_uses_intersection_over_union():
@@ -110,6 +111,15 @@ def test_low_feature_images_remain_unregistered(tmp_path):
     Image.new("L", (128, 128), 0).save(moving)
     result = align_images(reference, moving)
     assert result["status"] == "UNREGISTERED"
+
+
+def test_registration_feature_count_is_bounded_for_dense_high_resolution_images():
+    import numpy as np
+
+    image = np.random.default_rng(42).integers(0, 256, size=(1600, 1600), dtype=np.uint8)
+    keypoints, descriptors, _ = extract_features(image, detector_name="AKAZE")
+    assert len(keypoints) <= MAX_REGISTRATION_FEATURES
+    assert descriptors is None or len(descriptors) == len(keypoints)
 
 
 def test_confidence_does_not_downgrade_severity():

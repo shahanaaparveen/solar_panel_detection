@@ -63,8 +63,10 @@ def validate_manifest(manifest, model_path: Path, role: str, class_names=None):
         errors.append("Manifest class_names must be a list of nonempty strings")
     if class_names is not None and isinstance(manifest.get("class_names"), list):
         declared = manifest["class_names"]
-        if set(map(str, declared)) != set(class_names.values()):
-            errors.append("Manifest class_names do not match model.names")
+        declared_mapping = {idx: str(name) for idx, name in enumerate(declared)}
+        actual_mapping = {int(idx): str(name) for idx, name in class_names.items()}
+        if declared_mapping != actual_mapping:
+            errors.append("Manifest class_names ID mapping does not match model.names")
     if class_names is not None and isinstance(manifest.get("class_ids"), list):
         if set(map(int, manifest["class_ids"])) != set(class_names):
             errors.append("Manifest class_ids do not match model.names")

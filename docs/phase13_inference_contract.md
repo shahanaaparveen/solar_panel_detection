@@ -1,0 +1,9 @@
+# Phase 13 versioned inference contract
+
+The shared panel instance record is represented by `InstancePrediction` in `backend/vision/schemas/panel_geometry.py` and the application's `Detection` response builder. It preserves legacy `mask`/bbox readers while exposing `detection_id`, `project_id`, `job_id`, `source_image_id`, model ID/version/framework, checkpoint SHA-256, class ID/name, confidence, `bbox_xyxy`, `polygon`, complete `polygons`, image dimensions, coordinate space, inference timestamp and provenance. Identity values that are not known remain optional; inspection ID is not fabricated because the current workflow has no inspection entity separate from its analysis job.
+
+The geometry version remains `solar-inspect.geometry.v1`; coordinate space is `image_pixels_exif_oriented`; boxes use `[x1,y1,x2,y2]` pixel coordinates with exclusive bottom/right edges as supplied by detector output. Polygon geometry describes the EXIF-oriented original image after tile offsets are applied. Finite bounds, positive box area, nonempty rings, image limits, geometry type, and bbox enclosure are validated. MultiPolygon components and holes remain attached to one instance; separate instances retain separate IDs.
+
+The two providers share role-aware inference normalization. Ultralytics behavior remains in its prior branch. MMDetection is loaded only for `panel_detection`, and missing config, checkpoint, manifest or runtime produces an explicit unavailable/error state. A model failure produces no fallback grid or synthetic finding. Fixture-backed tests cover serialization, geometry boundaries, class-role isolation, checkpoint/config hashes and actual-mask conversion.
+
+Detection confidence is detector output, not calibrated probability. The contract does not confer model readiness or accuracy.

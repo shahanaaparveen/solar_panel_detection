@@ -1,4 +1,6 @@
 """Environment-backed defaults for independent model roles."""
+from __future__ import annotations
+
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -18,16 +20,19 @@ class ModelConfig:
     iou: float = 0.5
     version: str = "unversioned"
     device: str = "auto"
+    framework: str = "ultralytics"
+    inference_config: Path | None = None
 
 
 def _config(role, env_prefix, filename, modality):
     return ModelConfig(role,
-        Path(os.getenv(f"{env_prefix}_MODEL_PATH", MODELS_DIR / filename)), "detect", modality,
-        int(os.getenv(f"{env_prefix}_IMAGE_SIZE", "1024")),
-        float(os.getenv(f"{env_prefix}_CONFIDENCE", "0.25")),
-        float(os.getenv(f"{env_prefix}_IOU", "0.5")),
+        Path(os.getenv(f"{env_prefix}_MODEL_PATH", MODELS_DIR / filename)),
+        os.getenv(f"{env_prefix}_TASK", "detect"), modality,
+        1024, 0.25, 0.5,
         os.getenv(f"{env_prefix}_MODEL_VERSION", "unversioned"),
-        os.getenv(f"{env_prefix}_MODEL_DEVICE", os.getenv("MODEL_DEVICE", "auto")))
+        os.getenv(f"{env_prefix}_MODEL_DEVICE", os.getenv("MODEL_DEVICE", "auto")),
+        os.getenv(f"{env_prefix}_MODEL_FRAMEWORK", "ultralytics").strip().lower(),
+        Path(os.getenv(f"{env_prefix}_MMDET_CONFIG", "")) if os.getenv(f"{env_prefix}_MMDET_CONFIG") else None)
 
 
 MODEL_CONFIGS = {
@@ -55,7 +60,6 @@ def get_hybrid_thermal_config() -> dict:
         "enabled": os.getenv("HYBRID_THERMAL_ENABLED", "false").lower() == "true",
         "sdk_dir": os.getenv("DJI_TSDK_DIR", "").strip(),
         "use_xmp_lrf_distance": os.getenv("HYBRID_USE_XMP_LRF_DISTANCE", "true").lower() == "true",
-        "grayscale_yolo_input": os.getenv("THERMAL_GRAYSCALE_YOLO_INPUT", "true").lower() == "true",
         "bg_kernel": int(os.getenv("HYBRID_BG_KERNEL", "31")),
         "delta_threshold_c": float(os.getenv("HYBRID_DELTA_THRESHOLD_C", str(low_c))),
         "unconfirmed_delta_c": float(os.getenv("HYBRID_UNCONFIRMED_DELTA_C", "5.0")),
@@ -63,8 +67,6 @@ def get_hybrid_thermal_config() -> dict:
         "rough_thr_c": float(os.getenv("HYBRID_ROUGH_THR_C", "0.10")),
         "confirm_with_yolo": os.getenv("HYBRID_CONFIRM_YOLO", "true").lower() == "true",
         "confirm_iou": float(os.getenv("HYBRID_CONFIRM_IOU", "0.30")),
-        "yolo_imgsz": int(os.getenv("HYBRID_YOLO_IMGSZ", "640")),
-        "yolo_conf": float(os.getenv("HYBRID_YOLO_CONF", "0.20")),
         "severity_bands": bands,
     }
 

@@ -366,27 +366,33 @@ def get_detections(project_id: str, image_type: str | None = None, job_id: str |
 
 
 @app.post("/api/projects/{project_id}/images/{image_id}/panels", dependencies=[Depends(require_project_access)])
-def map_panels(project_id: str, image_id: str):
+def map_panels(project_id: str, image_id: str, job_id: str | None = None):
     image = images_col.find_one({"projectId": project_id, "imageId": image_id, "imageType": "rgb"})
     if not image:
         raise HTTPException(404, "RGB image not found")
     path = UPLOAD_DIR / image["path"]
     try:
-        result = detect_panels(path, image_id=image_id)
+        result = detect_panels(path, image_id=image_id, project_id=project_id, job_id=job_id)
     except ModelLoadError as exc:
         return {"status": "MODEL_ERROR", "panels": [], "message": str(exc)}
     except ModelUnavailable as exc:
         return {"status": "MODEL_UNAVAILABLE", "panels": [], "message": str(exc)}
-    result.update(projectId=project_id, imageId=image_id, imageSize=image.get("metadata", {}), analyzedAt=now())
-    panels_col.replace_one({"projectId": project_id, "imageId": image_id}, result.copy(), upsert=True)
+    result.update(projectId=project_id, imageId=image_id, jobId=job_id,
+                  imageSize=image.get("metadata", {}), analyzedAt=now())
+    selector = {"projectId": project_id, "imageId": image_id}
+    if job_id:
+        selector["jobId"] = job_id
+    panels_col.replace_one(selector, result.copy(), upsert=True)
     return result
 
 
 @app.get("/api/projects/{project_id}/panels", dependencies=[Depends(require_project_access)])
-def get_panels(project_id: str, image_id: str | None = None):
+def get_panels(project_id: str, image_id: str | None = None, job_id: str | None = None):
     query = {"projectId": project_id}
     if image_id:
         query["imageId"] = image_id
+    if job_id:
+        query["jobId"] = job_id
     return serialize_many(list(panels_col.find(query).sort("analyzedAt", -1)))
 
 
@@ -410,6 +416,13 @@ def save_report(project_id: str, data: ReportPayload):
     findings = [{**row, "_id": str(row["_id"])} for row in findings_col.find({"projectId": project_id, "jobId": data.jobId})]
     model_runs = [{**row, "_id": str(row["_id"])} for row in model_runs_col.find({"projectId": project_id, "jobId": data.jobId})]
     image_results = [{**row, "_id": str(row["_id"])} for row in detections_col.find({"projectId": project_id, "jobId": data.jobId})]
+    saved_mapping = mappings_col.find_one({"projectId": project_id, "jobId": data.jobId})
+    mapping_snapshot = None
+    if saved_mapping:
+        mapping_snapshot = {key: saved_mapping.get(key) for key in (
+            "reidentification", "regionsByImage", "panelResults", "panelAggregation",
+            "deduplication", "registrations", "quality", "updatedAt",
+        )}
     image_refs = [{key: value for key, value in row.items() if key != "_id"}
                   for row in images_col.find({"projectId": project_id, "imageId": {"$in": [x["imageId"] for x in job.get("images", [])]}})]
     expected_image_ids = {row.get("imageId") for row in job.get("images", [])}
@@ -423,7 +436,9 @@ def save_report(project_id: str, data: ReportPayload):
            "status": report_status, "title": data.title, "notes": data.notes,
            "metadata": data.metadata, "findingIds": [x.get("findingId") for x in findings],
            "findingCount": len(findings), "findings": findings, "modelRuns": model_runs,
-           "imageResults": image_results, "images": image_refs, "createdAt": now()}
+           "imageResults": image_results, "images": image_refs,
+           "mappingStatus": "PERSISTED" if mapping_snapshot else "NOT_RUN",
+           "mappingSnapshot": mapping_snapshot, "createdAt": now()}
     result = reports_col.insert_one(doc)
     doc["_id"] = str(result.inserted_id)
     if report_status == "COMPLETED":

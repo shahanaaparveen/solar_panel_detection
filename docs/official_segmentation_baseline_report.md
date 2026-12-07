@@ -1,0 +1,9 @@
+# Official segmentation baseline report
+
+**Status: NOT TRAINED.** No official segmentation checkpoint, mask metric, or baseline ranking exists in this workspace. The only local weights are external YOLO box-pilot checkpoints; these are not instance-segmentation assets.
+
+The official PVDataset source checkout is commit `dcc12f74240eedfca02ce928e36467e36540873a`. The inspected official recipes include Mask R-CNN, HTC without semantic branch, SOLOv2 and Mask2Former. The fixed Mask R-CNN schedule is ten epochs from its configured ImageNet initialization; source config selects one `pv_panel` class. Upstream reports two A800 80 GB GPUs on Linux. This Windows host reports PyTorch 2.11.0+cpu, CUDA unavailable, no `nvcc`, no `nvidia-smi`, and no OpenMMLab installation. Full-scale training was not attempted.
+
+The local Phase 6 changes prepare a Linux/CUDA container scaffold under `backend/training/linux_cuda/`, a two-GPU preflight, the official Mask R-CNN train wrapper, and a guarded final-nine evaluation wrapper. The package versions are pinned only for the upstream-recorded core; the official source does not lock all transitive, OpenCV and Python build dependencies. Docker was not built or run because this host has no compatible NVIDIA GPU/toolchain. Therefore the scaffold is a reproducibility starting point, not a successfully reproduced environment.
+
+References: [PVDataset setup](https://github.com/plzhang1998/PVDataset/blob/main/docs/SETUP.md), [PVDataset benchmark](https://github.com/plzhang1998/PVDataset/blob/main/docs/BENCHMARK.md), [PyTorch 2.8 previous-version install commands](https://pytorch.org/get-started/previous-versions/), [MMCV install/build guidance](https://mmcv.readthedocs.io/en/2.x/get_started/installation.html), and [MMDetection 3.2 dependency notes](https://mmdetection.readthedocs.io/en/v3.2.0/notes/changelog.html).

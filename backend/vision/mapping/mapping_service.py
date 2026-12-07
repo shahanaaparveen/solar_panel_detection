@@ -44,6 +44,7 @@ def map_image_panels(
                 "clustering": {
                     "region_count": 0,
                     "row_count": 0,
+                    "grid_row_count": 0,
                     "column_count": 0,
                     "estimated_missing_slots": 0,
                     "assigned_ratio": 0.0,
@@ -55,6 +56,7 @@ def map_image_panels(
     mapped_panels = []
     region_summaries = []
     global_row_offset = 0
+    observed_row_count = 0
     total_missing_slots = 0
 
     for region_idx, region_panels in enumerate(regions, start=1):
@@ -83,7 +85,10 @@ def map_image_panels(
             "column_spacing_cv": col_info["column_spacing_cv"],
             "estimated_missing_slots": col_info["estimated_missing_slots"],
         })
-        global_row_offset += len(rows)
+        # The next region starts after the full gap-aware grid span, not just
+        # the rows that happened to be observed in this image.
+        global_row_offset += max((row["grid_row_index"] for row in rows), default=0)
+        observed_row_count += len(rows)
 
     assign_panel_identities(mapped_panels, image_id=resolved_image_id, image_scope=image_scope)
 
@@ -98,7 +103,8 @@ def map_image_panels(
             "postprocessing": post["diagnostics"],
             "clustering": {
                 "region_count": len(region_summaries),
-                "row_count": global_row_offset,
+                "row_count": observed_row_count,
+                "grid_row_count": global_row_offset,
                 "column_count": sum(r["column_count"] for r in region_summaries),
                 "estimated_missing_slots": total_missing_slots,
                 "assigned_ratio": round(assigned / len(mapped_panels), 4),

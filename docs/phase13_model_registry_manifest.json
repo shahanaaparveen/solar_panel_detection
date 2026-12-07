@@ -1,0 +1,33 @@
+{
+  "manifest_version": "solar-inspect.model-registry.v1",
+  "generated_at": "2026-12-04",
+  "models": {
+    "panel_detection": {
+      "role": "panel_detection",
+      "configured_framework_default": "ultralytics",
+      "mmdetection_adapter": "implemented_not_runtime_verified",
+      "checkpoint": null,
+      "status": "MODEL_UNAVAILABLE",
+      "reason": "No trained panel checkpoint or MMDetection runtime is available on this host",
+      "genuine_inference_executed": false,
+      "accuracy_claim": null
+    },
+    "rgb_defect_detection": {
+      "role": "rgb_defect_detection",
+      "framework": "ultralytics",
+      "checkpoint": null,
+      "status": "MODEL_UNAVAILABLE",
+      "genuine_inference_executed": false,
+      "accuracy_claim": null
+    },
+    "thermal_defect_detection": {
+      "role": "thermal_defect_detection",
+      "framework": "ultralytics",
+      "checkpoint": null,
+      "status": "MODEL_UNAVAILABLE",
+      "genuine_inference_executed": false,
+      "accuracy_claim": null
+    }
+  },
+  "test_fixtures_are_deployable_models": false
+}

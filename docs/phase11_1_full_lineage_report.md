@@ -1,0 +1,7 @@
+# Phase 11.1 full crop lineage report
+
+Complete twelve-station lineage is not yet available. Stations 009 and 010 have independent crop audits and their recovered copies match their audited source files by SHA-256. Station 012 is being regenerated; the other nine stations remain queued in the single existing worker. A full manifest must not be emitted from partial station outputs.
+
+Validated 009 evidence: 58 source images, 16,697 source annotations, 6,264 crop images, 39,891 crop annotations; all source annotations emitted at least once and no duplicate/missing/unlisted crop files. Validated 010 evidence: 369 source images, 110,109 source annotations, 39,852 crop images, 251,966 crop annotations; two source annotations (69930 and 85054) are intentionally filtered by the official minimum bbox size rule, all remaining source annotations are represented, and there are no structural audit issues. Their recovery-copy files all match by SHA-256.
+
+Required lineage output after all twelve audits pass: one record per source annotation/crop emission with station, source image ID/hash, source annotation ID, crop file/hash, crop window, transformed polygon and bbox, class mapping, retention/filter reason, and exact preprocessing code revision. Keep the large manifest external to Git. Stratified overlays must cover every station, dense arrays, clipped/boundary objects and filter examples; generated sheets alone do not constitute a passed human visual audit.

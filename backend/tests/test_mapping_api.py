@@ -61,6 +61,7 @@ def test_mapping_analyze_auto_registration_and_association_endpoints(monkeypatch
     ]
     panels_col.insert_one({
         "projectId": project_id,
+        "jobId": "job-trackb",
         "imageId": rgb_id,
         "status": "COMPLETED",
         "imageSize": {"width": 480, "height": 320},

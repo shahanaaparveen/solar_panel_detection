@@ -43,6 +43,7 @@ def _record_model_run(collection, job_id, image, role, result, fallback_status=N
     record = {"modelRunId": run_id, "jobId": job_id, "projectId": image["projectId"],
               "imageId": image["imageId"], "modality": image["imageType"],
               "modelRole": role, "modelId": result.get("model_id") or model_info.get("model_id"),
+              "modelFramework": result.get("model_framework") or model_info.get("framework"),
               "modelVersion": result.get("model_version") or model_info.get("version"),
               "checkpointSha256": result.get("model_sha256") or model_info.get("sha256"),
               "status": result.get("status", fallback_status or "UNKNOWN"),
@@ -95,7 +96,7 @@ def process_analysis(job_id, image_ids, *, jobs, images, detections, panels, fin
                 panel_run_id = None
                 if modality == "rgb":
                     try:
-                        panel_result = detect_panels(full_path, image_id=image_id)
+                        panel_result = detect_panels(full_path, image_id=image_id, project_id=project_id, job_id=job_id)
                     except ModelLoadError as exc:
                         panel_result = {"status": "MODEL_ERROR", "panels": [], "message": str(exc)}
                     except ModelUnavailable as exc:
@@ -108,7 +109,7 @@ def process_analysis(job_id, image_ids, *, jobs, images, detections, panels, fin
                     panel_result.setdefault("model_sha256", panel_info.get("sha256"))
                     panel_result.setdefault("model_metadata", panel_info)
                     panel_result.setdefault("model_run_id", panel_run_id)
-                    panel_result.update(projectId=project_id, imageId=image_id,
+                    panel_result.update(projectId=project_id, jobId=job_id, imageId=image_id,
                                         imageSize={"width": metadata["width"], "height": metadata["height"]},
                                         analyzedAt=_now())
                     panel_run_id = _record_model_run(model_runs, job_id, image, panel_role, panel_result)
@@ -118,7 +119,7 @@ def process_analysis(job_id, image_ids, *, jobs, images, detections, panels, fin
                         panel["model_sha256"] = panel_result.get("model_sha256")
                         panel["model_run_id"] = panel_run_id
                         panel["image_id"] = image_id
-                    panels.replace_one({"projectId": project_id, "imageId": image_id}, panel_result, upsert=True)
+                    panels.replace_one({"projectId": project_id, "imageId": image_id, "jobId": job_id}, panel_result, upsert=True)
 
                 new_findings = []
                 for detection in image_detections:
