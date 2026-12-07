@@ -15,6 +15,7 @@ export default function App() {
   const [currentProject, setCurrentProject] = useState(null);
   const [workflowStep, setWorkflowStep] = useState(1);
   const [loading, setLoading]           = useState(false);
+  const [appError, setAppError]         = useState('');
 
   // Load projects from MongoDB on mount
   useEffect(() => {
@@ -25,41 +26,36 @@ export default function App() {
     try {
       const data = await getProjects();
       setProjects(data);
-    } catch {
-      // backend not running yet — use local state
+      setAppError('');
+    } catch (err) {
+      setAppError(err.response?.data?.detail || err.message || 'Could not load projects from the API.');
     }
   };
 
   const handleCreateProject = async (info) => {
     setLoading(true);
+    setAppError('');
     try {
       const proj = await createProject(info);
       setProjects(prev => [proj, ...prev]);
       setCurrentProject(proj);
-    } catch {
-      // fallback: create locally
-      const proj = {
-        _id: Date.now().toString(), ...info,
-        status: 'In Progress',
-        createdAt: new Date().toISOString(),
-        date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-        thermalImages: [], rgbImages: [],
-      };
-      setProjects(prev => [proj, ...prev]);
-      setCurrentProject(proj);
+      setWorkflowStep(1);
+      setScreen('workflow');
+    } catch (err) {
+      setAppError(err.response?.data?.detail || err.message || 'Could not create the project. Check the API connection and try again.');
+    } finally {
+      setLoading(false);
     }
-    setWorkflowStep(1);
-    setScreen('workflow');
-    setLoading(false);
   };
 
   const handleDeleteProject = async (id) => {
     try {
       await deleteProject(id);
+      setProjects(prev => prev.filter(p => (p._id || p.id) !== id));
+      setAppError('');
     } catch (err) {
-      console.error('Failed to delete project on backend', err);
+      setAppError(err.response?.data?.detail || err.message || 'Could not delete the project.');
     }
-    setProjects(prev => prev.filter(p => (p._id || p.id) !== id));
   };
 
   const handleUpdateProject = (updated) => {
@@ -72,6 +68,8 @@ export default function App() {
   if (screen === 'projects') return (
     <ProjectsPage
       projects={projects}
+      apiError={appError}
+      onDismissError={() => setAppError('')}
       onNewProject={() => setScreen('newproject')}
       onOpenProject={p => { setCurrentProject(p); setScreen('detail'); }}
       onViewReports={() => setScreen('allreports')}
@@ -81,7 +79,7 @@ export default function App() {
   );
 
   if (screen === 'newproject') return (
-    <NewProjectInfo onBack={() => setScreen('projects')} onCreate={handleCreateProject} loading={loading} />
+    <NewProjectInfo onBack={() => { setAppError(''); setScreen('projects'); }} onCreate={handleCreateProject} loading={loading} apiError={appError} />
   );
 
   if (screen === 'detail') return (

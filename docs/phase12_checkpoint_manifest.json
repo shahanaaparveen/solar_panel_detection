@@ -1,0 +1,33 @@
+{
+  "schema_version": "solar-inspect-phase12-checkpoint-manifest-v1",
+  "status": "NO_TRAINED_CHECKPOINT",
+  "generated_at": "2026-12-04T12:31:32+05:30",
+  "trained_model": null,
+  "training_run": {
+    "status": "NOT_STARTED",
+    "reason": "The twelve-station dataset is not certified and the available host has no CUDA GPU or MMDetection runtime.",
+    "training_command_executed": false,
+    "output_checkpoint": null,
+    "checkpoint_sha256": null,
+    "epoch_logs": null
+  },
+  "backbone_initialization": {
+    "artifact": "TorchVision ResNet-50 ImageNet-1K V1",
+    "path": "D:\\SolarInspectTraining\\checkpoints\\resnet50-0676ba61.pth",
+    "size_bytes": 102530333,
+    "sha256": "0676ba61b6795bbe1773cffd859882e5e297624d384b6993f7c9e683e722fb8a",
+    "role": "backbone initialization only; not a Solar Inspect trained checkpoint",
+    "verified_in_phase12": true
+  },
+  "model_configuration": {
+    "repository_revision": "dcc12f74240eedfca02ce928e36467e36540873a",
+    "config": "mmdetection/configs/pv-detect/mask-rcnn_r50_fpn_1x_pv_panel.py",
+    "sha256": "3776a1b9f889841a3edac452eb601e94cc3455633a65dac5495cfef69edd9238"
+  },
+  "validation_predictions": {
+    "status": "NOT_GENERATED",
+    "predictions": null,
+    "metrics": null
+  },
+  "held_out_test_data": "SEALED_NOT_ACCESSED"
+}

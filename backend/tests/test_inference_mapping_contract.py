@@ -1,15 +1,20 @@
 """Synthetic integration checks between inference records and mapping adapters."""
 from threading import RLock
+import json
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from vision.config import ModelConfig
-from vision.inference import base_detector, panel_detector
+from backend.vision.inference import base_detector, panel_detector
+from backend.evaluation import prediction_runner
+from backend.vision.models.model_registry import ModelRegistry
 from vision.association.spatial_matching import associate_defect
 
 
@@ -53,15 +58,20 @@ def test_synthetic_tiled_inference_restores_original_coordinates(tmp_path, monke
     Image.fromarray(image).save(path)
 
     class SyntheticDetector:
-        def predict(self, *, source, **_kwargs):
+        def __init__(self):
+            self.calls = []
+
+        def predict(self, *, source, **kwargs):
             rgb = np.asarray(source)
-            ys, xs = np.where((rgb[:, :, 0] > 200) & (rgb[:, :, 1] < 80))
+            self.calls.append((rgb.copy(), kwargs))
+            ys, xs = np.where(rgb[:, :, 0] > 20)
             boxes = [_Box([int(xs.min()), int(ys.min()), int(xs.max() + 1), int(ys.max() + 1)])] if len(xs) else []
             return [_Result(rgb, boxes)]
 
+    model = SyntheticDetector()
     config = ModelConfig("thermal_defect_detection", path, "detect", "thermal",
                          image_size=1024, confidence=0.2, iou=0.5, device="auto")
-    entry = {"config": config, "model": SyntheticDetector(), "names": {0: "hotspot"},
+    entry = {"config": config, "model": model, "names": {0: "hotspot"},
              "manifest": {"model_id": "synthetic-thermal", "version": "test-v1"}, "sha256": "c" * 64,
              "inference_lock": RLock()}
     monkeypatch.setattr(base_detector.registry, "get", lambda _role: entry)
@@ -74,6 +84,100 @@ def test_synthetic_tiled_inference_restores_original_coordinates(tmp_path, monke
     assert detection["normalized_bbox"]["x1"] == 900 / 2048
     assert detection["coordinate_convention"] == "xyxy_pixels_exif_oriented"
     assert detection["image_size"] == {"width": 2048, "height": 1024}
+    assert model.calls[0][0].shape[2] == 3
+    assert np.array_equal(model.calls[0][0][:, :, 0], model.calls[0][0][:, :, 1])
+    assert model.calls[0][1]["imgsz"] == 1024
+    assert model.calls[0][1]["conf"] == 0.2
+    assert model.calls[0][1]["iou"] == 0.5
+
+    # Evaluation uses the same inference entry point and therefore identical preprocessing/settings.
+    model.calls.clear()
+    prediction_runner.run_predictions("thermal_defect_detection", [{"image_id": "thermal", "image_path": path}])
+    assert model.calls
+    assert np.array_equal(model.calls[0][0][:, :, 0], model.calls[0][0][:, :, 1])
+    assert model.calls[0][1]["imgsz"] == 1024
+    assert model.calls[0][1]["conf"] == 0.2
+
+
+def test_rgb_inference_preserves_rgb_pixels(tmp_path, monkeypatch):
+    image = np.zeros((48, 64, 3), dtype=np.uint8)
+    image[10:20, 15:25] = (240, 30, 5)
+    path = tmp_path / "rgb.png"
+    Image.fromarray(image).save(path)
+
+    class RecordingModel:
+        def __init__(self):
+            self.source = None
+
+        def predict(self, *, source, **_kwargs):
+            self.source = np.asarray(source).copy()
+            return [_Result(self.source, [])]
+
+    config = ModelConfig("rgb_defect_detection", path, "detect", "rgb")
+    model = RecordingModel()
+    settings = {"image_size": 640, "confidence": 0.25, "nms_iou": 0.5,
+                "color_space": "rgb", "task": "detect", "version": "rgb-v1",
+                "normalization": "ultralytics_uint8_to_0_1"}
+    entry = {"config": config, "model": model, "names": {0: "crack"}, "manifest": {},
+             "settings": settings, "sha256": "f" * 64, "inference_lock": RLock()}
+    monkeypatch.setattr(base_detector.registry, "get", lambda _role: entry)
+    base_detector.infer("rgb_defect_detection", path, "rgb")
+    assert np.array_equal(model.source, image)
+
+
+def test_manifest_settings_reach_production_and_evaluation_predictors(tmp_path, monkeypatch):
+    image = np.zeros((48, 64, 3), dtype=np.uint8)
+    image[:, :32] = (200, 40, 20)
+    path = tmp_path / "thermal.jpg"
+    Image.fromarray(image).save(path)
+    weights = tmp_path / "thermal.pt"
+    weights.write_bytes(b"fixture-checkpoint")
+    weights.with_suffix(".json").write_text(json.dumps({
+        "role": "thermal_defect_detection", "modality": "thermal", "task": "detect",
+        "version": "manifest-v1", "training_image_dimensions": [640, 640],
+        "preprocessing": {"color_space": "bgr_to_gray_to_bgr", "imgsz": 640},
+        "confidence_threshold": 0.20, "nms_threshold": 0.50,
+        "class_ids": [0], "class_names": ["hotspot"],
+    }), encoding="utf-8")
+
+    class RecordingModel:
+        names = {0: "hotspot"}
+
+        def __init__(self):
+            self.calls = []
+
+        def predict(self, *, source, **kwargs):
+            self.calls.append((np.asarray(source).copy(), kwargs))
+            return [_Result(np.asarray(source), [])]
+
+    model = RecordingModel()
+
+    class FakeYOLO:
+        names = {0: "hotspot"}
+
+        def __init__(self, *_args, **kwargs):
+            assert kwargs == {"task": "detect"}
+            self.predict = model.predict
+
+    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=FakeYOLO))
+    for key in ("THERMAL_IMAGE_SIZE", "THERMAL_CONFIDENCE", "THERMAL_IOU", "THERMAL_COLOR_SPACE", "THERMAL_TASK"):
+        monkeypatch.delenv(key, raising=False)
+    resolved_registry = ModelRegistry({
+        "thermal_defect_detection": ModelConfig("thermal_defect_detection", weights, "detect", "thermal")
+    })
+    monkeypatch.setattr(base_detector, "registry", resolved_registry)
+    monkeypatch.setattr(prediction_runner, "registry", resolved_registry)
+
+    base_detector.infer("thermal_defect_detection", path, "thermal")
+    prediction_runner.run_predictions("thermal_defect_detection", [{"image_id": "thermal", "image_path": path}])
+    assert len(model.calls) == 2
+    for model_input, kwargs in model.calls:
+        assert np.array_equal(model_input[:, :, 0], model_input[:, :, 1])
+        assert np.array_equal(model_input[:, :, 1], model_input[:, :, 2])
+        assert kwargs["imgsz"] == 640
+        assert kwargs["conf"] == 0.20
+        assert kwargs["iou"] == 0.50
+    assert np.array_equal(model.calls[0][0], model.calls[1][0])
 
 
 def test_synthetic_panel_adapter_namespaces_local_rows_and_exports_run_metadata(monkeypatch, tmp_path):
@@ -93,6 +197,10 @@ def test_synthetic_panel_adapter_namespaces_local_rows_and_exports_run_metadata(
     assert first["panels"][0]["image_id"] == "image-a"
     assert first["panels"][0]["model_sha256"] == "a" * 64
     assert first["panels"][0]["model_run_id"] == first["model_run_id"]
+    assert first["panels"][0]["detection_id"]
+    assert first["panels"][0]["class_id"] == 0
+    assert first["panels"][0]["source_image_id"] == "image-a"
+    assert first["panels"][0]["bbox_xyxy"] == [10.0, 10.0, 50.0, 50.0]
 
 
 def test_synthetic_contract_detection_is_consumed_by_spatial_association():

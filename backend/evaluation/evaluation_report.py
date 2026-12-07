@@ -26,5 +26,17 @@ def write_report(report, output_path):
     lines.extend(f"- {warning}" for warning in report.get("warnings", []))
     if not report.get("warnings"):
         lines.append("- None")
+    calibration = report.get("confidence_calibration")
+    if calibration:
+        lines.extend(["", "## Validation confidence calibration", "",
+                      "| Confidence | Precision | Recall | F1 | False positives | False negatives |",
+                      "|---:|---:|---:|---:|---:|---:|"])
+        for row in calibration.get("thresholds", []):
+            values = row.get("metrics", {})
+            lines.append("| {confidence_threshold:.2f} | {precision} | {recall} | {f1} | {false_positive_count} | {false_negative_count} |".format(
+                confidence_threshold=row["confidence_threshold"], **values,
+            ))
+        lines.append("")
+        lines.append("Confidence threshold is separate from NMS IoU and evaluation IoU. No operating threshold is selected automatically.")
     output_path.with_suffix(".md").write_text("\n".join(lines)+"\n", encoding="utf-8")
     return output_path

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { LogOut, FolderOpen, FileText, Plus, Trash2, AlertTriangle, X } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 
-export default function ProjectsPage({ projects, onNewProject, onOpenProject, onViewReports, onLogout, onDeleteProject }) {
+export default function ProjectsPage({ projects, onNewProject, onOpenProject, onViewReports, onLogout, onDeleteProject, apiError, onDismissError }) {
   const [projectToDelete, setProjectToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -52,6 +52,8 @@ export default function ProjectsPage({ projects, onNewProject, onOpenProject, on
       <div style={s.content}>
         <div style={s.heading}>Recent Projects</div>
         <div style={s.sub}>All your solar inspection projects</div>
+
+        {apiError && <div role="alert" style={{ ...s.sub, color: '#b91c1c', marginTop: 12 }}>{apiError} <button onClick={onDismissError} style={{ marginLeft: 8 }}>Dismiss</button></div>}
 
         <div style={s.tableWrap}>
           {projects.length === 0 ? (

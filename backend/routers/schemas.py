@@ -45,7 +45,6 @@ class MappingAnalyzeRequest(BaseModel):
     job_id: str | None = None
     min_confidence: float = Field(default=0.25, ge=0.0, le=1.0)
     iou_threshold: float = Field(default=0.55, ge=0.1, le=0.95)
-    min_overlap: float = Field(default=0.2, ge=0.0, le=1.0)
     enable_cross_image_registration: bool = False
     auto_pair_registration: bool = False
     max_time_window_hours: float = Field(default=24.0, gt=0.0)

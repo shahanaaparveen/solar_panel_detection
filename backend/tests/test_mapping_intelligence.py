@@ -151,6 +151,49 @@ def test_multi_region_rotated_and_missing_panel_clustering():
     assert mapped["regions"][0]["estimated_missing_slots"] >= 1
 
 
+def test_gap_aware_grid_row_offsets_do_not_collide_between_regions():
+    detections = []
+    # Four observed rows with the final observed row three row pitches away.
+    # This leaves missing grid rows inside region 1 before a separate region.
+    for y in (100, 150, 200, 340):
+        for x in range(100, 501, 50):
+            detections.append({
+                "class_id": 0,
+                "class_name": "solar_panel",
+                "confidence": 0.95,
+                "bbox": {"x1": x - 20, "y1": y - 10, "x2": x + 20, "y2": y + 10},
+            })
+    for y in (430, 480):
+        for x in range(700, 1101, 50):
+            detections.append({
+                "class_id": 0,
+                "class_name": "solar_panel",
+                "confidence": 0.95,
+                "bbox": {"x1": x - 20, "y1": y - 10, "x2": x + 20, "y2": y + 10},
+            })
+
+    mapped = map_image_panels({
+        "image_id": "gap-regions",
+        "image_width": 1200,
+        "image_height": 550,
+        "detections": detections,
+    })
+
+    assert mapped["quality"]["clustering"]["region_count"] == 2
+    gap_region = [p for p in mapped["panels"] if p["region_id"] == 1]
+    next_region = [p for p in mapped["panels"] if p["region_id"] == 2]
+    max_first_grid_row = max(p["grid_row_id"] for p in gap_region)
+    min_second_grid_row = min(p["grid_row_id"] for p in next_region)
+    assert max_first_grid_row > len({p["row_id"] for p in gap_region})
+    assert min_second_grid_row > max_first_grid_row
+    assert mapped["quality"]["clustering"]["row_count"] == len({p["row_id"] for p in mapped["panels"]})
+    assert mapped["quality"]["clustering"]["grid_row_count"] == max(p["grid_row_id"] for p in mapped["panels"])
+    helper_panels = map_panel_rows([dict(panel) for panel in mapped["panels"]])
+    first_region_last_grid = max(p["grid_row_id"] for p in helper_panels if p["region_id"] == 1)
+    second_region_first_grid = min(p["grid_row_id"] for p in helper_panels if p["region_id"] == 2)
+    assert second_region_first_grid > first_region_last_grid
+
+
 def test_homography_validation_rejects_degenerate_and_reflected_matrices():
     reflected = np.array([[-1.0, 0.0, 100.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     ok, _reason = validate_homography_geometry(reflected, (100, 100))

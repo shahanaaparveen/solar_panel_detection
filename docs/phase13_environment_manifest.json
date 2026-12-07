@@ -1,0 +1,16 @@
+{
+  "manifest_version": "solar-inspect.environment.v1",
+  "host_os": "Windows 11 Home Single Language",
+  "python": "3.11.15",
+  "torch": "2.11.0+cpu",
+  "torch_cuda": null,
+  "cuda_available": false,
+  "cuda_device_count": 0,
+  "nvidia_smi_available": false,
+  "mmcv_available": false,
+  "mmengine_available": false,
+  "mmdet_available": false,
+  "gpu_compatibility": "BLOCKED_NOT_VALIDATED",
+  "training_attempted": false,
+  "paid_gpu_provisioned": false
+}

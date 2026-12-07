@@ -8,8 +8,12 @@ from .orientation import estimate_region_orientation, segment_array_regions
 def _projected_across_span(panel, theta):
     """Project panel extent perpendicular to the row axis theta."""
     vx, vy = -sin(theta), cos(theta)
-    if panel.get("geometry"):
-        vals = [pt[0] * vx + pt[1] * vy for pt in panel["geometry"]]
+    points = [pt for poly in (panel.get("geometry_v2") or {}).get("polygons", [])
+              for ring in [poly["exterior"]] for pt in ring]
+    if not points and panel.get("geometry"):
+        points = panel["geometry"]
+    if points:
+        vals = [pt[0] * vx + pt[1] * vy for pt in points]
         return max(1.0, max(vals) - min(vals))
     w = panel["bbox"]["x2"] - panel["bbox"]["x1"]
     h = panel["bbox"]["y2"] - panel["bbox"]["y1"]
@@ -106,5 +110,6 @@ def map_panel_rows(panels):
                 p["panel_id"] = f"R{row_id:02d}C{col_idx:02d}"
                 p["region_orientation_radians"] = round(info["theta"], 6)
                 panels_sorted.append(p)
-        global_row_offset += len(rows)
+        # Preserve missing row slots before numbering the next array region.
+        global_row_offset += max((row["grid_row_index"] for row in rows), default=0)
     return panels_sorted

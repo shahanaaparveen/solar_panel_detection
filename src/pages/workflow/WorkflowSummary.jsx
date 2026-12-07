@@ -12,7 +12,7 @@ export default function WorkflowSummary({ project, onNext }) {
   useEffect(() => {
     if (!project._id) return;
     getFindings(project._id, project.jobId).then(setFindings).catch(() => setFindings([]));
-    getPanels(project._id).then(setPanels).catch(() => setPanels([]));
+    getPanels(project._id, project.jobId).then(setPanels).catch(() => setPanels([]));
     getAssociationSummary(project._id, project.jobId).then(setSummaryData).catch(() => setSummaryData(null));
   }, [project._id, project.jobId]);
   const colors = ['#ef4444', '#f59e0b', '#3b82f6', '#8b5cf6', '#10b981', '#06b6d4', '#ec4899'];

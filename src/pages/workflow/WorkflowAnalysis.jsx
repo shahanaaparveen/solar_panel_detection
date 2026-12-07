@@ -84,6 +84,7 @@ export default function WorkflowAnalysis({ project, onNext }) {
   const [job, setJob] = useState(null);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState('');
+  const [resultsError, setResultsError] = useState('');
 
   // Prefer persisted uploads so the analysis view remains available after navigation.
   useEffect(() => {
@@ -119,9 +120,23 @@ export default function WorkflowAnalysis({ project, onNext }) {
   // Fetch detections from MongoDB
   useEffect(() => {
     if (!project._id) return;
-    getDetections(project._id, 'thermal', project.jobId).then(setThermalData).catch(() => setThermalData([]));
-    getDetections(project._id, 'rgb', project.jobId).then(setRgbData).catch(() => setRgbData([]));
-    if (project.jobId) getAnalysisJob(project._id, project.jobId).then(setJob).catch(() => setJob(null));
+    let disposed = false;
+    const loadResults = async () => {
+      const requests = [
+        getDetections(project._id, 'thermal', project.jobId),
+        getDetections(project._id, 'rgb', project.jobId),
+        project.jobId ? getAnalysisJob(project._id, project.jobId) : Promise.resolve(null),
+      ];
+      const results = await Promise.allSettled(requests);
+      if (disposed) return;
+      if (results[0].status === 'fulfilled') setThermalData(results[0].value || []);
+      if (results[1].status === 'fulfilled') setRgbData(results[1].value || []);
+      if (results[2].status === 'fulfilled') setJob(results[2].value);
+      const failed = results.filter(result => result.status === 'rejected');
+      setResultsError(failed.length ? 'Could not load all persisted inspection results. Retry or check the API connection.' : '');
+    };
+    loadResults();
+    return () => { disposed = true; };
   }, [project._id, project.jobId]);
 
   const refreshResults = async () => {
@@ -161,15 +176,16 @@ export default function WorkflowAnalysis({ project, onNext }) {
   const detForImage = (item, i) => (item?.imageId && currentData.find(d => d.imageId === item.imageId)) || currentData[i];
 
   const totalDefects = [...thermalData, ...rgbData].filter(d => d.status === 'COMPLETED').reduce((s, d) => s + (d.defectCount || 0), 0);
-  const modelUnavailable = ['MODEL_UNAVAILABLE', 'MODEL_ERROR'].includes(currentDet?.status);
+  const modelUnavailable = ['MODEL_UNAVAILABLE', 'MODEL_ERROR', 'ENVIRONMENT_UNAVAILABLE'].includes(currentDet?.status);
   const skippedFrame = ['SKIPPED_NON_THERMAL', 'SKIPPED_THERMAL_IN_RGB'].includes(currentDet?.status);
 
   return (
     <div>
       <div style={s.pageTitle}>Image Analysis — Defect Detection</div>
       <div style={s.pageSub}>All uploaded images with AI-detected defect annotations</div>
-      {job && <div role="status" style={{ ...s.jobNotice, borderColor: job.status === 'COMPLETED' ? '#14532d' : '#713f12' }}>
-        <span>Job {job.status} · {job.completedImages || 0}/{job.totalImages} images processed · {job.percentage || 0}%</span>
+      {resultsError && <div role="alert" style={{ color: '#b91c1c', padding: '10px 12px', marginBottom: 12, background: '#fff1f2', borderRadius: 6 }}>{resultsError}</div>}
+      {job && <div role="status" style={{ ...s.jobNotice, border: `1px solid ${job.status === 'COMPLETED' ? '#14532d' : '#713f12'}` }}>
+        <span>Job {job.status} · {job.completedImages || 0}/{job.totalImages} images processed · {job.percentage || 0}%{job.status === 'PARTIALLY_COMPLETED' ? ' · Some model/image results are unavailable' : ''}</span>
         {['FAILED', 'PARTIALLY_COMPLETED'].includes(job.status) && <button style={s.btnNav} disabled={retrying} onClick={retryIncomplete}>{retrying ? <><Loader size={12} /> Retrying</> : 'Retry incomplete images'}</button>}
       </div>}
       {retryError && <div role="alert" style={{ color: '#f87171', marginBottom: 12, fontSize: 12 }}>{retryError}</div>}
@@ -274,7 +290,9 @@ export default function WorkflowAnalysis({ project, onNext }) {
 
       <div style={s.footer}>
         <div style={{ fontSize: 13, color: '#64748b' }}>
-          Total defects detected: <strong style={{ color: totalDefects > 0 ? '#ef4444' : '#22c55e' }}>{totalDefects}</strong>
+          {job && job.status !== 'COMPLETED'
+            ? <strong style={{ color: '#b45309' }}>Inspection results incomplete; zero detections is not a healthy finding.</strong>
+            : <>Completed-image detections: <strong style={{ color: totalDefects > 0 ? '#ef4444' : '#22c55e' }}>{totalDefects}</strong></>}
           &nbsp;·&nbsp; Thermal: {thermalUrls.length} · RGB: {rgbUrls.length}
         </div>
         <button style={s.btnNext} onClick={onNext}>
@@ -291,7 +309,7 @@ const s = {
   jobNotice: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, background: '#111827', border: '1px solid', borderRadius: 8, color: '#cbd5e1', fontSize: 12, padding: '10px 12px', marginBottom: 14 },
   tabs: { display: 'flex', gap: 8, marginBottom: 16 },
   tab: { padding: '8px 20px', background: '#111827', border: '1px solid #1e2d45', borderRadius: 7, color: '#64748b', fontSize: 13, cursor: 'pointer', fontWeight: 500 },
-  tabActive: { background: '#1a2740', color: '#e2e8f0', borderColor: '#6366f1' },
+  tabActive: { background: '#1a2740', color: '#e2e8f0', border: '1px solid #6366f1' },
   thumbStrip: { display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 10, marginBottom: 16 },
   thumb: { flexShrink: 0, width: 100, background: '#111827', border: '1px solid #1e2d45', borderRadius: 7, overflow: 'hidden', cursor: 'pointer', position: 'relative' },
   thumbImg: { width: '100%', height: 70, objectFit: 'cover', display: 'block' },

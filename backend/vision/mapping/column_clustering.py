@@ -5,8 +5,12 @@ from statistics import median
 
 def _projected_along_span(panel, theta):
     ux, uy = cos(theta), sin(theta)
-    if panel.get("geometry"):
-        vals = [pt[0] * ux + pt[1] * uy for pt in panel["geometry"]]
+    points = [pt for poly in (panel.get("geometry_v2") or {}).get("polygons", [])
+              for ring in [poly["exterior"]] for pt in ring]
+    if not points and panel.get("geometry"):
+        points = panel["geometry"]
+    if points:
+        vals = [pt[0] * ux + pt[1] * uy for pt in points]
         return max(1.0, max(vals) - min(vals))
     w = panel["bbox"]["x2"] - panel["bbox"]["x1"]
     h = panel["bbox"]["y2"] - panel["bbox"]["y1"]

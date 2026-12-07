@@ -1,0 +1,46 @@
+{
+  "model_id": "solar-inspect-pvis10k-mask-rcnn-r50-fpn-v1",
+  "role": "panel_instance_segmentation",
+  "status": "BLOCKED_NO_CHECKPOINT",
+  "model_version": null,
+  "architecture": "MMDetection Mask R-CNN R50-FPN (official PVIS-10K config)",
+  "config_path": "PVDataset/mmdetection/configs/pv-detect/mask-rcnn_r50_fpn_1x_pv_panel.py",
+  "checkpoint_path": null,
+  "checkpoint_sha256": null,
+  "dataset": {
+    "name": "PVIS-10K",
+    "version": "1.0.0",
+    "doi": "10.5281/zenodo.23886365",
+    "license": "CC BY 4.0",
+    "training_stations": ["009", "010", "012", "016", "017", "018", "019", "020", "021", "029", "033", "034"],
+    "validation_stations": ["033"],
+    "validation_prior_use": "Station 033 was previously used for YOLO box-detector threshold exploration.",
+    "class_mapping": {"1": "pv_panel"}
+  },
+  "pretrained_initialization": {
+    "source": "torchvision ResNet-50 via official config init_cfg",
+    "revision": null,
+    "sha256": null,
+    "license_review": "PENDING"
+  },
+  "preprocessing": {
+    "official_source_images": "undistorted JPEG; do not undistort again",
+    "training_crop_size": [512, 512],
+    "training_crop_stride": [448, 448],
+    "inference_tile_size": 512,
+    "inference_stride": 448,
+    "coordinate_convention": "source-image pixel coordinates; not yet validated with model outputs"
+  },
+  "inference_thresholds": null,
+  "training_timestamp": null,
+  "validation_results": null,
+  "independent_test": {
+    "stations": ["004", "005", "006", "013", "022", "028", "030", "031", "032"],
+    "status": "SEALED_NOT_EVALUATED"
+  },
+  "limitations": [
+    "No genuine segmentation training has run.",
+    "No checkpoint or predicted masks exist.",
+    "Do not interpret the existing YOLO detection checkpoint as a segmentation model."
+  ]
+}

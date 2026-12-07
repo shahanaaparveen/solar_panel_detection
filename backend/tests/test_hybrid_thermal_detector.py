@@ -153,7 +153,7 @@ def test_sdk_missing_and_cli_failure_fallback_to_grayscale_yolo(tmp_path, monkey
     assert det["model_conf"] == 0.42
     assert det["severity_band"] is None
     assert det["severity_status"] == "UNVALIDATED"
-    assert len(seen_sources) == 1 and seen_sources[0][1].name.endswith("_gray.png")
+    assert len(seen_sources) == 1 and seen_sources[0][1] == t_img
 
     # Also verify non-zero subprocess CLI failure does not crash and falls back cleanly
     fake_sdk = tmp_path / "sdk"

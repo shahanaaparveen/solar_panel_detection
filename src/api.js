@@ -25,12 +25,13 @@ export const updateProject    = (id, data) => api.put(`/projects/${id}`, data).t
 export const deleteProject    = (id)       => api.delete(`/projects/${id}`).then(r => r.data);
 
 // ── Upload images ─────────────────────────────────────────────────────────
-export const uploadImages = (projectId, imageType, files) => {
+export const uploadImages = (projectId, imageType, files, { onUploadProgress } = {}) => {
   const form = new FormData();
   form.append('image_type', imageType);
   Array.from(files).forEach(f => form.append('files', f));
   return api.post(`/projects/${projectId}/upload`, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress,
   }).then(r => r.data);
 };
 
@@ -40,11 +41,11 @@ export const getAnalysisJob   = (projectId, jobId) => api.get(`/projects/${proje
 export const retryAnalysis    = (projectId, jobId) => api.post(`/projects/${projectId}/analysis/${jobId}/retry`).then(r => r.data);
 export const getDetections    = (projectId, imageType, jobId) =>
   api.get(`/projects/${projectId}/detections`, { params: { ...(imageType ? { image_type: imageType } : {}), ...(jobId ? { job_id: jobId } : {}) } }).then(r => r.data);
-export const getPanels        = (projectId) => api.get(`/projects/${projectId}/panels`).then(r => r.data);
+export const getPanels        = (projectId, jobId) => api.get(`/projects/${projectId}/panels`, { params: jobId ? { job_id: jobId } : {} }).then(r => r.data);
 export const getFindings      = (projectId, jobId) => api.get(`/projects/${projectId}/findings`, { params: jobId ? { job_id: jobId } : {} }).then(r => r.data);
-export const registerImages   = (projectId, rgbImageId, thermalImageId) => api.post(`/projects/${projectId}/registration`, null, { params: { reference_image_id: rgbImageId, moving_image_id: thermalImageId } }).then(r => r.data);
-export const autoRegisterImages = (projectId, options = {}) => api.post(`/projects/${projectId}/registration/auto`, options).then(r => r.data);
-export const getRegistrationOverview = (projectId) => api.get(`/projects/${projectId}/registration`).then(r => r.data);
+export const registerImages   = (projectId, rgbImageId, thermalImageId, jobId) => api.post(`/projects/${projectId}/registration`, null, { params: { reference_image_id: rgbImageId, moving_image_id: thermalImageId, ...(jobId ? { job_id: jobId } : {}) } }).then(r => r.data);
+export const autoRegisterImages = (projectId, options = {}, jobId) => api.post(`/projects/${projectId}/registration/auto`, options, { params: jobId ? { job_id: jobId } : {} }).then(r => r.data);
+export const getRegistrationOverview = (projectId, jobId) => api.get(`/projects/${projectId}/registration`, { params: jobId ? { job_id: jobId } : {} }).then(r => r.data);
 export const analyzeProjectMapping = (projectId, options = {}) => api.post(`/projects/${projectId}/mapping/analyze`, options).then(r => r.data);
 export const getProjectMapping = (projectId, jobId) => api.get(`/projects/${projectId}/mapping`, { params: jobId ? { job_id: jobId } : {} }).then(r => r.data);
 export const getMappingQuality = (projectId, jobId) => api.get(`/projects/${projectId}/mapping/quality`, { params: jobId ? { job_id: jobId } : {} }).then(r => r.data);

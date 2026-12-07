@@ -1,0 +1,7 @@
+# Instance separation analysis
+
+PVIS-10K defines each annotation as one physical PV component/module instance, not an entire array or cell. Separate annotation records must stay separate even if neighboring panels touch visually. COCO polygon fragments within a single annotation, by contrast, represent one instance and may be unioned into one binary mask.
+
+The prior Phase 4 station-024 diagnostic overlays show dense panel arrays and localization/instance-separation errors in the box-only pilot. Some missed examples contain bright reflections; this is an observed co-occurrence, not a demonstrated cause. The existing source overlay and actual error patch files are linked from `phase4_acceptance_report.md`. The YOLO pilot discards source polygons and cannot evaluate boundaries or individual instance masks.
+
+Phase 5 adds polygon clipping/raster and mask-coordinate primitives with synthetic seam coverage and a 12-annotation source rasterization check. No segmentation predictions exist to measure split/merge rates, mask IoU, boundary F-score, instance AP, small-panel recall or tile-edge duplicate rate. A fair analysis needs frozen model outputs on station-disjoint validation data, manual review stratified by density/size/occlusion/reflection/tile edge, and untouched final-station results after model and thresholds are frozen. Do not infer separation quality from mapping/clustering output.
